@@ -1942,7 +1942,11 @@ def perturb_paraphrase(
         raise typer.Exit(1)
     base = [BaseItem(**row) for row in _read_jsonl(Path(items))]
     reject: list[dict] = []
-    paraphrases = make_paraphrases(base, model, reject_log=reject)
+    def progress(done: int, total: int) -> None:
+        if done % 10 == 0 or done == total:
+            console.print(f"  [dim]{done}/{total} restated[/dim]")
+
+    paraphrases = make_paraphrases(base, model, reject_log=reject, progress=progress)
     _write_jsonl(Path(out), paraphrases)
     _write_jsonl(Path(out).with_name("paraphrase-rejects.jsonl"), reject)
     console.print(f"[bold]{len(paraphrases)}[/bold] restatements, {len(reject)} rejected")

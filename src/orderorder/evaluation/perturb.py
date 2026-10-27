@@ -447,6 +447,7 @@ def make_paraphrases(
     model,
     *,
     reject_log: list[dict] | None = None,
+    progress=None,
 ) -> list[Paraphrase]:
     """Restate each claim without copying the judgment. One retry, then a recorded rejection."""
     reject_log = reject_log if reject_log is not None else []
@@ -476,6 +477,8 @@ def make_paraphrases(
                 break
         if reason:
             reject_log.append({"item_id": item.item_id, "reason": reason, "detail": detail})
+        if progress is not None:
+            progress(len(out) + len(reject_log), len(items))
     return out
 
 
