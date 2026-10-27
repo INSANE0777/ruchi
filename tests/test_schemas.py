@@ -119,3 +119,14 @@ def test_scope_with_an_unexpected_auxiliary_verb_still_validates() -> None:
     assert answer.court_modality == "unclear"
     assert answer.support == "partial"
     assert answer.quote == FULL_SCOPE["quote"]
+
+
+
+def test_a_claim_modality_the_literal_does_not_name_is_unclear() -> None:
+    claim = AtomicClaim.model_validate({"text": "The State will pay the costs.", "modality": "will"})
+    assert claim.modality == "unclear"
+
+
+def test_a_claim_modality_is_normalised() -> None:
+    claim = AtomicClaim.model_validate({"text": "The State must pay.", "modality": " Must "})
+    assert claim.modality == "must"

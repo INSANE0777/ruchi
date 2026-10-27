@@ -62,6 +62,14 @@ class AtomicClaim(_StringListFields):
         default="unclear",
         description="How strongly the brief puts it: must, may, should, or merely observed.",
     )
+
+    @field_validator("modality", mode="before")
+    @classmethod
+    def _modality_or_unclear(cls, value: object) -> str:
+        """The same tolerance as the court's modality: an unnamed auxiliary verb is not an error."""
+        if isinstance(value, str) and value.strip().lower() in get_args(Modality):
+            return value.strip().lower()
+        return "unclear"
     generality: str | None = Field(
         default=None,
         description="How broadly the brief states it, for example 'all commercial contracts'.",
