@@ -115,3 +115,23 @@ flatters the tool is not evidence.
 ## Amendments
 
 *(none yet — any amendment after the first full run is recorded here with a date and reason)*
+
+## Amendments
+
+**2026-10-28 — the sample is 177 items, not 200.** The first sampled run kept 25 per
+decade. After the claim-span fix, which requires the claim to cover the whole shared run, two
+sentences instead of one pushed many candidates past the 400-character limit: 442 candidates
+were rejected for claim length. The 6,000-edge budget then ran out with three decades short:
+1950s 12, 1990s 24, 2020s 16.
+
+The shortfall is reported, not repaired. Tops-ups by decade after seeing the split would bias the
+draw, and raising `--max-edges` to chase two decades would spend another twenty minutes for 23
+items. Every arm's constructed count is published, and the endpoint is a rate with an interval,
+which does not require exactly 200.
+
+**2026-10-28 — "contained in the claim" is checked over words, not characters.** 100 of the 177
+items differ in punctuation or spacing between the cited paragraph and the citing sentence that
+reproduces it — `different. In such` against `different.  In such`, and OCR artefacts such as
+`some?what`. All 177 items contain the whole run when both texts are reduced to lowercase words;
+0 fail. The invariant is therefore stated over words, which is also what the engine's own quote
+matching does.
