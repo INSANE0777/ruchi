@@ -2005,9 +2005,10 @@ def perturb_run(
             "existence": verdict.existence,
             "support": verdict.support,
             "quote_verified": verdict.quote_verified,
-            "quote_match_type": verdict.quote_match_type,
+            "quote_match_type": getattr(verdict.scope, "quote_match_type", None),
             "needs_review": verdict.needs_review,
-            "confidence": verdict.confidence,
+            "confidence": getattr(verdict.scope, "confidence", None),
+            "pinpoint_status": getattr(verdict.pinpoint, "status", None),
             "findings": [{"mode": f.mode, "label": f.label} for f in verdict.findings],
             "model_id": getattr(scope_model, "model_id", get_settings().llm_primary),
         }
