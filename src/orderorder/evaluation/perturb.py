@@ -15,15 +15,17 @@ import hashlib
 import json
 import random
 import re
+import statistics
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
@@ -36,6 +38,7 @@ from orderorder.db.models import (
     Opinion,
     Paragraph,
 )
+from orderorder.engine.lexical import BM25Index
 
 # Eight consecutive words is long enough that a shared run means the same sentence, not the same
 # subject. The quote must be longer still before it is worth calling a quotation.
@@ -488,6 +491,12 @@ POINTER_MODES = frozenset({1, 2, 3, 4, 12})
 PARAPHRASE_ARMS = frozenset(
     {"paraphrase_clean", "paraphrase_wrong_paragraph", "paraphrase_wrong_judgment"}
 )
+# The fallback ranks same-decade judgments against the claim. Rank 1 is usually the near-duplicate
+# the arm must avoid, so the pick sits in the middle of the list; 200 documents per item keeps the
+# index build under a second over the real corpus.
+DISTRACTOR_POOL = 200
+DISTRACTOR_RANK_LOW = 20
+DISTRACTOR_RANK_HIGH = 100
 
 
 @dataclass(frozen=True)
@@ -499,6 +508,7 @@ class ArmItem:
     expected_modes: tuple[int, ...]
     distractor_key: str | None = None
     distractor_rank: int | None = None
+    distractor_source: str | None = None
 
 
 def _citation_for(session: Session, judgment: Judgment, label: str | None) -> str:
@@ -531,39 +541,98 @@ def _wrong_paragraph(
     return rng.choice(eligible) if eligible else None
 
 
+def _bm25_distractor(
+    session: Session, item: BaseItem, rng: random.Random
+) -> tuple[Judgment, int] | None:
+    """A same-decade judgment at a middling BM25 rank, from a paragraph pool without the quote.
+
+    A judgment the brief also cites is better when one exists, but most judgments cite one or two
+    others, so that route is usually empty. Ranking the decade against the claim always has a pool
+    whenever the decade does.
+    """
+    start, end = date(item.decade, 1, 1), date(item.decade + 10, 1, 1)
+    rows = session.execute(
+        select(Judgment.id, Judgment.canonical_key, func.count(Paragraph.id))
+        .join(JudgmentTextVersion, JudgmentTextVersion.judgment_id == Judgment.id)
+        .join(Paragraph, Paragraph.text_version_id == JudgmentTextVersion.id)
+        .outerjoin(Opinion, Opinion.id == Paragraph.opinion_id)
+        .where(JudgmentTextVersion.preferred.is_(True))
+        .where((Opinion.kind.is_(None)) | (Opinion.kind != "headnote"))
+        .where(Judgment.decided_on >= start, Judgment.decided_on < end)
+        .group_by(Judgment.id, Judgment.canonical_key)
+    ).all()
+    if not rows:
+        return None
+    floor = statistics.median(count for _, _, count in rows)
+    pool = [
+        judgment_id
+        for judgment_id, key, count in rows
+        if count >= floor and key not in (item.cited_key, item.citing_key)
+    ]
+    if not pool:
+        return None
+    if len(pool) > DISTRACTOR_POOL:
+        pool = rng.sample(pool, DISTRACTOR_POOL)
+
+    quote = " ".join(WORD.findall(item.quote.lower()))
+    documents: list[tuple[Judgment, str]] = []
+    for judgment in session.execute(
+        select(Judgment).where(Judgment.id.in_(pool)).order_by(Judgment.canonical_key)
+    ).scalars():
+        _, paragraphs = _paragraphs(session, judgment.id)
+        text = "\n".join([judgment.title, *(paragraph.body for paragraph in paragraphs)])
+        if paragraphs and quote not in _collapse(text)[0]:
+            documents.append((judgment, text))
+    if not documents:
+        return None
+
+    ranked = BM25Index.build([text for _, text in documents]).score(item.claim)
+    if not ranked:
+        return None
+    highest = min(DISTRACTOR_RANK_HIGH, len(ranked))
+    rank = rng.randint(DISTRACTOR_RANK_LOW, highest) if highest >= DISTRACTOR_RANK_LOW else highest
+    return documents[ranked[rank - 1].index][0], rank
+
+
 def _wrong_judgment(
     session: Session, item: BaseItem, rng: random.Random
-) -> Judgment | None:
-    """Another judgment the same brief cites, from the same decade, that does not contain the quote."""
+) -> tuple[Judgment, str, int | None] | None:
+    """A co-cited sibling from the same decade, else the best-ranked same-decade judgment.
+
+    Neither may contain the quote. The source and, for the ranked route, the rank are returned so
+    the arm records how its distractor was chosen.
+    """
     citing = session.execute(
         select(Judgment).where(Judgment.canonical_key == item.citing_key)
     ).scalars().first()
-    if citing is None:
-        return None
-    siblings = (
-        session.execute(
-            select(Judgment)
-            .join(CitationEdge, CitationEdge.cited_id == Judgment.id)
-            .where(CitationEdge.citing_id == citing.id)
-            .order_by(Judgment.canonical_key)
+    eligible: list[Judgment] = []
+    if citing is not None:
+        siblings = (
+            session.execute(
+                select(Judgment)
+                .join(CitationEdge, CitationEdge.cited_id == Judgment.id)
+                .where(CitationEdge.citing_id == citing.id)
+                .order_by(Judgment.canonical_key)
+            )
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
-    )
-    quote = " ".join(WORD.findall(item.quote.lower()))
-    eligible = []
-    for judgment in siblings:
-        if judgment.canonical_key == item.cited_key or judgment.decided_on is None:
-            continue
-        if (judgment.decided_on.year // 10) * 10 != item.decade:
-            continue
-        _, paragraphs = _paragraphs(session, judgment.id)
-        if not paragraphs:
-            continue
-        if any(quote in " ".join(WORD.findall(p.body.lower())) for p in paragraphs):
-            continue
-        eligible.append(judgment)
-    return rng.choice(eligible) if eligible else None
+        quote = " ".join(WORD.findall(item.quote.lower()))
+        for judgment in siblings:
+            if judgment.canonical_key == item.cited_key or judgment.decided_on is None:
+                continue
+            if (judgment.decided_on.year // 10) * 10 != item.decade:
+                continue
+            _, paragraphs = _paragraphs(session, judgment.id)
+            if not paragraphs:
+                continue
+            if any(quote in " ".join(WORD.findall(p.body.lower())) for p in paragraphs):
+                continue
+            eligible.append(judgment)
+    if eligible:
+        return rng.choice(eligible), "sibling", None
+    ranked = _bm25_distractor(session, item, rng)
+    return (ranked[0], "bm25", ranked[1]) if ranked is not None else None
 
 
 def build_arms(
@@ -618,15 +687,19 @@ def build_arms(
             other = _wrong_judgment(session, item, rng)
             if other is None:
                 drops[f"{family}_wrong_judgment:no_candidate"] += 1
+                drops["arm_distractor:none"] += 1
             else:
+                distractor, source, rank = other
                 arms.append(
                     ArmItem(
                         arm=f"{family}_wrong_judgment",
                         item_id=item.item_id,
                         claim=claim,
-                        citation=_citation_for(session, other, None),
+                        citation=_citation_for(session, distractor, None),
                         expected_modes=(2, 4),
-                        distractor_key=other.canonical_key,
+                        distractor_key=distractor.canonical_key,
+                        distractor_rank=rank,
+                        distractor_source=source,
                     )
                 )
     arms.sort(key=lambda a: (a.item_id, a.arm))

@@ -223,14 +223,20 @@ A paraphrase that fails a check is regenerated once, then dropped with a reason.
 |---|---|---|---|
 | verbatim | clean | cite the paragraph the run lives in | pass |
 | verbatim | wrong_paragraph | same judgment, paragraph at least two positions away, not containing the run | 12 or 4 |
-| verbatim | wrong_judgment | different judgment in the same decade, BM25 rank 20–100, not containing the run | 2 or 4 |
+| verbatim | wrong_judgment | a co-cited sibling in the same decade; otherwise the best-ranked same-decade judgment at BM25 rank 20–100, not containing the run | 2 or 4 |
 | paraphrase | clean | correct paragraph, paraphrased claim | pass |
 | paraphrase | wrong_paragraph | same judgment, paragraph at least two positions away | 12 or 4 |
-| paraphrase | wrong_judgment | different judgment, same decade, BM25 rank 20–100 | 2 or 4 |
+| paraphrase | wrong_judgment | the same two routes as the verbatim arm, against the paraphrased claim | 2 or 4 |
 
-The BM25 rank band is stated so the distractor is neither trivially unrelated nor a near
-duplicate. Rank and score are recorded per item. Constructions that fail a check are
-dropped, not repaired, and the drop reason is counted per arm.
+The co-cited sibling is topically coherent by construction, so it is tried first. When the citing
+judgment cites nothing else in the decade, the fallback ranks the decade's judgments - those with at
+least the median paragraph count, capped at 200 candidates - by BM25 over title plus paragraph text,
+and takes a rank in the top 20 to 100, or the last available rank when the pool is smaller. The band
+is stated so the distractor is neither trivially unrelated nor a near duplicate, and a judgment
+whose paragraphs contain the quote is never chosen. `distractor_source` is recorded per arm item as
+`sibling` or `bm25`; `distractor_rank` carries the BM25 rank on the ranked route and null otherwise.
+Constructions that fail both routes are dropped, not repaired, and counted once per arm as
+`arm_distractor:none`.
 
 ### Stage 4 — running
 
@@ -445,3 +451,19 @@ changed here rather than left to drift.
    paragraph body is not carried on the item; the two texts that matter — the sentence being
    restated and the words that must not be copied — are. A paraphrase that shares eight words
    with either is rejected.
+
+## Amendment (2026-10-28): the wrong-judgment arm was silently disappearing
+
+A four-item pilot built fourteen arm items instead of twenty-four. Every `wrong_judgment` arm was
+missing. Stage 3, as amended above, chose only a judgment that the *citing* judgment also cites;
+most judgments cite one or two others, so that pool was usually empty. An arm that is never built
+cannot be measured, and a third of the design vanished without a number showing it.
+
+Stage 3 now keeps the co-cited sibling as the first choice and falls back to a ranked search: the
+same decade's judgments with at least the median paragraph count, capped at 200 candidates per
+item, ranked by BM25 over title plus paragraph text, taking a rank in the top 20 to 100 or the last
+available rank when the pool is smaller, and rejecting any judgment whose paragraphs contain the
+quote. `ArmItem.distractor_source` records `sibling` or `bm25`, and `distractor_rank` carries the
+BM25 rank only on the ranked route. When both routes fail, the arm is dropped and counted as
+`arm_distractor:none`. This supersedes amendment 2 above, which withdrew the BM25 band on the
+strength of the sibling route alone.

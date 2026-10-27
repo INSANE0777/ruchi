@@ -628,6 +628,100 @@ def test_the_wrong_judgment_is_not_the_cited_one(sibling_corpus) -> None:
     assert wrong.distractor_key is not None
 
 
+def test_without_a_sibling_the_wrong_judgment_falls_back_to_bm25(session) -> None:
+    """The pilot built fourteen arms, not twenty-four, because every wrong-judgment arm vanished."""
+    _pair(session, "bm25", CITED, CITING)
+    for i in range(3):
+        _judgment(
+            session,
+            f"INSC:2015:bm25{i}",
+            f"CONSENT {i} versus STATE",
+            "1. A misrepresentation vitiates consent only when it induced the contract.\n\n"
+            f"2. Costs follow the event in matter {i}.\n\n"
+            "3. The appeal is dismissed.\n",
+            year=2015,
+        )
+    session.commit()
+
+    items = _items(session)
+    drops: Counter[str] = Counter()
+    arms = build_arms(session, items, [], drops=drops)
+    wrong = next(a for a in arms if a.arm == "verbatim_wrong_judgment")
+    assert wrong.distractor_source == "bm25"
+    assert wrong.distractor_rank is not None and wrong.distractor_rank >= 1
+    assert not drops["arm_distractor:none"]
+
+
+def test_a_co_cited_sibling_is_preferred_over_ranking(sibling_corpus) -> None:
+    session, *_ = sibling_corpus
+    items = _items(session)[:1]
+    arms = build_arms(session, items, [])
+    wrong = next(a for a in arms if a.arm == "verbatim_wrong_judgment")
+    assert wrong.distractor_source == "sibling"
+    assert wrong.distractor_rank is None
+
+
+def test_a_judgment_containing_the_quote_is_not_a_bm25_distractor(session) -> None:
+    _pair(session, "poison", CITED, CITING)
+    poison = _judgment(
+        session,
+        "INSC:2012:poison",
+        "POISON versus STATE",
+        "1. " + CITED.split("\n\n")[0] + " " + " ".join(["costs"] * 2000) + "\n\n"
+        "2. The appeal is dismissed.\n\n3. No order as to costs.\n",
+        year=2012,
+    )
+    clean = _judgment(
+        session,
+        "INSC:2013:clean",
+        "CONSENT versus STATE",
+        "1. A misrepresentation vitiates consent only when it induced the contract, and the "
+        "appeal must fail for that reason alone. A misrepresentation vitiates consent only when "
+        "it induced the contract. A misrepresentation vitiates consent only when it induced the "
+        "contract, and the trial court correctly found as much.\n\n2. Costs follow the event.\n\n"
+        "3. The appeal is dismissed.\n",
+        year=2013,
+    )
+    session.commit()
+
+    items = _items(session)
+    arms = build_arms(session, items, [])
+    wrong = next(a for a in arms if a.arm == "verbatim_wrong_judgment")
+    assert wrong.distractor_key == clean.canonical_key
+    assert wrong.distractor_key != poison.canonical_key
+
+
+def test_a_decade_with_no_candidate_counts_the_distractor_drop(session) -> None:
+    cited = _judgment(
+        session, "INSC:2005:empty", "ALPHA versus BETA", f"1. {_proposition('empty')}.\n", year=2005
+    )
+    citing = _judgment(
+        session,
+        "INSC:2019:empty",
+        "GAMMA versus DELTA",
+        f"1. As held in ALPHA versus BETA, {_proposition('empty')}, and the appeal must fail.\n",
+        year=2019,
+    )
+    session.add(
+        CitationEdge(citing_id=citing.id, cited_id=cited.id, cited_alias="2005 INSC 1", source="test")
+    )
+    _judgment(
+        session,
+        "INSC:2016:elsewhere",
+        "OTHER versus STATE",
+        "1. Costs and interim relief only.\n",
+        year=2016,
+    )
+    session.commit()
+
+    items = _items(session)
+    assert len(items) == 1
+    drops: Counter[str] = Counter()
+    arms = build_arms(session, items, [], drops=drops)
+    assert "verbatim_wrong_judgment" not in {a.arm for a in arms}
+    assert drops["arm_distractor:none"] == 1
+
+
 # --- scoring ----------------------------------------------------------------------------------
 
 
