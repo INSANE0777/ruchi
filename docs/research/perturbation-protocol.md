@@ -135,3 +135,11 @@ reproduces it — `different. In such` against `different.  In such`, and OCR ar
 `some?what`. All 177 items contain the whole run when both texts are reduced to lowercase words;
 0 fail. The invariant is therefore stated over words, which is also what the engine's own quote
 matching does.
+
+**2026-10-28 — paraphrase drift, 30 hand-checked.** Two of the thirty restatements change the
+proposition in a way that matters: one turns "according to one point of view … a second" into
+"three competing views exist", and one turns "it could not have been the intention" into a
+statement about what the framers contemplated. One more drops the fact that the proposition was
+quoted from an earlier judgment, which the prompt requires ("do not name the case") and so is not
+counted as drift. Two of thirty is below the six-in-thirty threshold, so the paraphrase family
+remains the primary endpoint, and the two drifts are listed in the report as known noise.
