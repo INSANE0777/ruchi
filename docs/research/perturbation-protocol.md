@@ -26,7 +26,7 @@ paraphrase family exists for that reason and is reported separately.
 | base items | 200 |
 | per decade of the cited judgment | 25 |
 | seed | `20261027` |
-| edge order | seeded hash of the edge id, so insertion order cannot bias the draw |
+| edge order | seeded SHA-256 of the citing and cited judgment keys with the raw citation string, ties broken by edge id, so insertion order cannot bias the draw |
 | edge cap | 20,000 examined, recorded as `edge_cap` if reached |
 | per citing judgment | at most 2 items |
 | excluded | text versions marked OCR-derived; paragraphs that are headnotes; claim sentences naming more than one judgment; claims shorter than 40 or longer than 400 characters |

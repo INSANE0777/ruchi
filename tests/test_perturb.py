@@ -27,6 +27,8 @@ from orderorder.evaluation.perturb import (
     ArmItem,
     Paraphrase,
     ParaphraseOut,
+    _edge_order,
+    _ordered_edges,
     build_arms,
     classify,
     format_perturb,
@@ -272,6 +274,79 @@ def test_a_decade_with_less_supply_than_the_pool_target_stops_before_the_cap(ses
     assert manifest["counts"]["edges_seen"] < 5
     assert not manifest["counts"].get("edge_cap")
     assert len(items) == 2
+
+
+def test_a_decade_with_many_judgments_but_only_two_cited_stops_before_the_cap(session) -> None:
+    # Thirty dated judgments, but only two edges into them: the supply is two, not thirty. The old
+    # target of three could never be reached, so the walk ran on through another decade's edges.
+    seed = 20261027
+    citing = _judgment(
+        session, "INSC:2021:sparse", "SPARSE versus ORDER", "1. A wholly different matter.\n", year=None
+    )
+    edges = []
+    for i in range(30):
+        cited = _judgment(
+            session,
+            f"INSC:2005:sparse{i}",
+            f"SPARSE CITED {i}",
+            "1. Costs and interim relief only.\n",
+            year=2005,
+        )
+        if i < 2:
+            # Hashes starting 00 put both sparse edges ahead of every filler edge.
+            attempt = 0
+            while True:
+                alias = f"2005 INSC sparse{i}-{attempt}"
+                if _edge_order(seed, citing.id, cited.id, alias) < "01":
+                    break
+                attempt += 1
+            edges.append((citing.id, cited.id, alias))
+    sparse_keys = [_edge_order(seed, *edge) for edge in edges]
+    for citing_id, cited_id, alias in edges:
+        session.add(
+            CitationEdge(citing_id=citing_id, cited_id=cited_id, cited_alias=alias, source="test")
+        )
+
+    cited = _judgment(
+        session, "INSC:2015:dense", "DENSE versus CITED", f"1. {_proposition('dense')}.\n", year=2015
+    )
+    citer = _judgment(
+        session,
+        "INSC:2021:dense",
+        "DENSE versus CITER",
+        f"1. As held in ALPHA versus BETA, {_proposition('dense')}, and the appeal must fail.\n",
+        year=None,
+    )
+    aliases = []
+    attempt = 0
+    while len(aliases) < 80:
+        alias = f"2015 INSC dense{attempt}"
+        if _edge_order(seed, citer.id, cited.id, alias) > max(sparse_keys):
+            aliases.append(alias)
+        attempt += 1
+    for alias in aliases:
+        session.add(
+            CitationEdge(citing_id=citer.id, cited_id=cited.id, cited_alias=alias, source="test")
+        )
+    session.commit()
+    build_index(session)
+
+    _, manifest = sample_base_items(session, per_decade=1, max_edges=60)
+    assert manifest["counts"]["edges_seen"] < 60
+    assert not manifest["counts"].get("edge_cap")
+
+
+def test_a_hash_tie_is_broken_by_edge_id() -> None:
+    # Keys are sha256 over citing, cited and alias, so a duplicate edge ties exactly. The edge id
+    # then decides, and the order cannot fall back to whatever the unordered SELECT returned.
+    rows = [
+        (9, "citing", "cited", "2015 INSC 1"),
+        (4, "citing", "cited", "2015 INSC 1"),
+    ]
+    first = _ordered_edges(20261027, rows)
+    second = _ordered_edges(20261027, list(reversed(rows)))
+    assert [row[0] for row in first] == [4, 9]
+    assert first == second
 
 
 def test_the_edge_cap_is_recorded_when_a_decade_cannot_be_filled(session) -> None:
@@ -616,6 +691,24 @@ def test_a_retried_row_counts_once_and_the_good_row_decides() -> None:
         assert cell["error"] == 0
 
 
+def test_an_empty_error_string_is_still_an_error() -> None:
+    # "error": "" is a failed attempt, not a successful one with no error.
+    arms = [_arm("verbatim_wrong_paragraph", "x")]
+    row = _row(item_id="x", arm="verbatim_wrong_paragraph", error="", findings=[])
+    cell = summarise(arms, [row])["arms"]["verbatim_wrong_paragraph"]
+    assert cell["error"] == 1
+    assert cell["not_caught"] == 0
+
+
+def test_an_empty_error_row_does_not_hide_the_good_row() -> None:
+    arms = [_arm("verbatim_wrong_paragraph", "x")]
+    good = _row(item_id="x", arm="verbatim_wrong_paragraph", findings=[{"mode": 12, "label": "p"}])
+    blank = _row(item_id="x", arm="verbatim_wrong_paragraph", error="", findings=[])
+    cell = summarise(arms, [good, blank])["arms"]["verbatim_wrong_paragraph"]
+    assert cell["caught"] == 1
+    assert cell["error"] == 0
+
+
 def test_an_arm_that_only_abstained_publishes_no_rate() -> None:
     arms = [_arm("verbatim_wrong_paragraph", f"x{i}") for i in range(20)]
     rows = [
@@ -632,7 +725,30 @@ def test_an_arm_that_only_abstained_publishes_no_rate() -> None:
     table = "\n".join(format_perturb(summary))
     assert "decided catch" not in table
     assert "fewer than ten decided" in table
-    assert "0%" not in table
+    assert "all-in catch 0%  n=20" in table
+
+
+def test_all_in_catch_is_reported_when_only_the_decided_rate_is_short() -> None:
+    # All-in has its own denominator: five decided inside forty attempts still leaves a rate.
+    arms = [_arm("verbatim_wrong_paragraph", f"x{i}") for i in range(40)]
+    rows = [
+        _row(item_id=f"x{i}", arm="verbatim_wrong_paragraph", findings=[{"mode": 12, "label": "p"}])
+        for i in range(4)
+    ]
+    rows.append(_row(item_id="x4", arm="verbatim_wrong_paragraph", findings=[]))
+    rows.extend(
+        _row(item_id=f"x{i}", arm="verbatim_wrong_paragraph", needs_review=True, support="not_assessed")
+        for i in range(5, 40)
+    )
+    cell = summarise(arms, rows)["arms"]["verbatim_wrong_paragraph"]
+    assert cell["decided_catch"]["n"] == 5
+    assert cell["all_in_catch"]["n"] == 40
+
+    table = "\n".join(format_perturb(summarise(arms, rows)))
+    assert "all-in catch 10%" in table
+    assert "decided catch" not in table
+    assert "fewer than ten decided" in table
+
 
 
 # --- runner -----------------------------------------------------------------------------------
