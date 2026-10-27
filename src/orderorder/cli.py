@@ -1953,6 +1953,20 @@ def perturb_paraphrase(
     console.print(f"[dim]written to {out}[/dim]")
 
 
+def _provider_failing(rows: list[dict]) -> str | None:
+    """Stop a batch whose rows are mostly a swallowed provider failure, not a cautious verdict."""
+    if len(rows) < 50:
+        return None
+    failed = sum(1 for row in rows if row.get("model_support") == "error")
+    if failed / len(rows) <= 0.25:
+        return None
+    return (
+        f"{failed} of {len(rows)} rows ({failed / len(rows):.0%}) report model_support=error: "
+        "the provider is failing. Check its quota and credentials before re-running; the cache "
+        "keeps the rows already written."
+    )
+
+
 @perturb_app.command("run")
 def perturb_run(
     items: str = typer.Option("evals/perturb/items.jsonl", help="Base items."),
@@ -2005,6 +2019,7 @@ def perturb_run(
             "existence": verdict.existence,
             "support": verdict.support,
             "quote_verified": verdict.quote_verified,
+            "model_support": getattr(verdict.scope, "model_support", None),
             "quote_match_type": getattr(verdict.scope, "quote_match_type", None),
             "needs_review": verdict.needs_review,
             "confidence": getattr(verdict.scope, "confidence", None),
@@ -2019,6 +2034,7 @@ def perturb_run(
         cache_path=Path(cache),
         workers=workers,
         model_id=getattr(scope_model, "model_id", None) or get_settings().llm_primary,
+        abort_when=_provider_failing,
     )
     console.print(f"[dim]written to {cache}[/dim]")
 

@@ -9,6 +9,7 @@ the console down. Rich reads `[...]` in printed text as markup, so a title conta
 from __future__ import annotations
 
 import io
+import json
 import subprocess
 import sys
 
@@ -77,8 +78,6 @@ def test_a_judgment_title_cannot_break_the_console(corpus, monkeypatch, tmp_path
 
 def test_perturb_report_rebuilds_a_table_with_no_model(tmp_path, monkeypatch) -> None:
     """The replay gate: every number comes back from the cache, with no key in the environment."""
-    import json
-
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
     rows = []
@@ -108,6 +107,72 @@ def test_perturb_report_rebuilds_a_table_with_no_model(tmp_path, monkeypatch) ->
     assert "verbatim_wrong_paragraph" in text
     assert "decided catch 75%" in text
     assert "n=12" in text
+
+
+def test_perturb_run_records_that_the_scope_model_failed(monkeypatch, tmp_path) -> None:
+    """A provider outage used to land as an ordinary `not_assessed` row; the row now carries why."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from orderorder.engine import graph, providers
+    from orderorder.evaluation import perturb
+    from orderorder.evaluation.perturb import ArmItem
+
+    @contextmanager
+    def session():
+        yield None
+
+    arm = ArmItem(
+        arm="verbatim_clean", item_id="x", claim="c", citation="2015 INSC 1, para 3", expected_modes=()
+    )
+    verdict = SimpleNamespace(
+        existence="not_found",
+        support="not_assessed",
+        quote_verified=False,
+        needs_review=True,
+        findings=[],
+        pinpoint=SimpleNamespace(status="unchecked"),
+        scope=SimpleNamespace(model_support="error", quote_match_type=None, confidence=None),
+    )
+    items = tmp_path / "items.jsonl"
+    items.write_text("", encoding="utf-8")
+    cache = tmp_path / "responses.jsonl"
+
+    monkeypatch.setattr(cli, "get_session", session)
+    monkeypatch.setattr(providers, "build_structured", lambda schema: SimpleNamespace(model_id="stub"))
+    monkeypatch.setattr(perturb, "build_arms", lambda *args, **kwargs: [arm])
+    monkeypatch.setattr(graph, "verify_citation", lambda *args, **kwargs: verdict)
+
+    result = runner.invoke(
+        cli.app,
+        [
+            "eval", "perturb", "run",
+            "--items", str(items),
+            "--paraphrases", str(tmp_path / "none.jsonl"),
+            "--cache", str(cache),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    row = json.loads(cache.read_text(encoding="utf-8").splitlines()[0])
+    assert row["model_support"] == "error"
+    assert row["support"] == "not_assessed"
+    assert row["quote_match_type"] is None
+
+
+def test_a_provider_outage_message_names_the_share_and_the_likely_cause() -> None:
+    def rows(failed: int, total: int = 50) -> list[dict]:
+        return [
+            {"model_support": "error" if index < failed else "supported"} for index in range(total)
+        ]
+
+    assert cli._provider_failing(rows(12)) is None  # 24% is still a cautious run
+    assert cli._provider_failing(rows(49, total=49)) is None  # too few rows to judge
+    message = cli._provider_failing(rows(13))  # 26%
+    assert message is not None
+    assert "26%" in message
+    assert "quota" in message
+    assert "credentials" in message
 
 
 def test_the_perturb_group_answers_through_the_app() -> None:

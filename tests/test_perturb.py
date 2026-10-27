@@ -981,3 +981,37 @@ def test_four_workers_produce_the_same_rows_as_one(tmp_path) -> None:
     one = run_arms(arms, verify_fn=verify, cache_path=tmp_path / "one.jsonl", workers=1)
     four = run_arms(arms, verify_fn=verify, cache_path=tmp_path / "four.jsonl", workers=4)
     assert one == four
+
+
+def _stop_on_errors(rows: list[dict]) -> str | None:
+    """The predicate `perturb run` passes: stop once a quarter of the run is provider failures."""
+    if len(rows) < 10:
+        return None
+    share = sum(row.get("model_support") == "error" for row in rows) / len(rows)
+    return f"provider failing: {share:.0%} of rows" if share > 0.25 else None
+
+
+def test_a_failing_provider_aborts_the_batch_and_keeps_the_rows_written(tmp_path) -> None:
+    arms = [_arm("verbatim_clean", f"x{i:02d}") for i in range(60)]
+
+    def verify(arm):
+        return _row(support="not_assessed", model_support="error", needs_review=True)
+
+    cache = tmp_path / "responses.jsonl"
+    with pytest.raises(RuntimeError, match="provider failing"):
+        run_arms(arms, verify_fn=verify, cache_path=cache, abort_when=_stop_on_errors)
+
+    written = cache.read_text(encoding="utf-8").splitlines()
+    assert 0 < len(written) < len(arms)
+
+
+def test_a_healthy_run_is_not_aborted_by_the_predicate(tmp_path) -> None:
+    arms = [_arm("verbatim_clean", f"x{i:02d}") for i in range(60)]
+
+    def verify(arm):
+        return _row(model_support="supported")
+
+    cache = tmp_path / "responses.jsonl"
+    rows = run_arms(arms, verify_fn=verify, cache_path=cache, abort_when=_stop_on_errors)
+    assert len(rows) == len(arms)
+    assert len(cache.read_text(encoding="utf-8").splitlines()) == len(arms)

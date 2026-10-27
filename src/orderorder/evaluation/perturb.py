@@ -18,7 +18,7 @@ import re
 import statistics
 import threading
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
@@ -814,12 +814,17 @@ def run_arms(
     on_result=None,
     model_id: str | None = None,
     prompt_versions: str | None = None,
+    abort_when=None,
 ) -> list[dict]:
     """Run every arm once, resuming from the cache and never re-billing a completed item.
 
     A cached row is reused only when its `cache_key` matches this run's arm, item, prompt versions
     and model. When a value is not pinned here, the cached row's own value is used, so a cache
     written before the key existed is re-run once and keyed from then on.
+
+    `abort_when` receives the rows completed so far and returns a message when the run must stop.
+    The rows already written stay in the cache and the message is raised as `RuntimeError`, so a
+    provider that is down cannot be mistaken for a run that finished.
     """
     cache_path = Path(cache_path)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -863,11 +868,33 @@ def run_arms(
             on_result(row)
         return row
 
+    fresh: list[dict] = []
+
+    def stop_message() -> str | None:
+        if abort_when is None:
+            return None
+        return abort_when(list(done.values()) + fresh)
+
+    message = stop_message()
+    if message:
+        raise RuntimeError(message)
+
     if workers > 1 and len(pending) > 1:
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            fresh = list(pool.map(work, pending))
+            futures = [pool.submit(work, arm) for arm in pending]
+            for future in as_completed(futures):
+                fresh.append(future.result())
+                message = stop_message()
+                if message:
+                    for other in futures:
+                        other.cancel()
+                    raise RuntimeError(message)
     else:
-        fresh = [work(arm) for arm in pending]
+        for arm in pending:
+            fresh.append(work(arm))
+            message = stop_message()
+            if message:
+                raise RuntimeError(message)
 
     rows = list(done.values()) + fresh
     rows.sort(key=lambda row: (row["arm"], row["item_id"]))
