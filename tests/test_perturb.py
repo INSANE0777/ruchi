@@ -175,6 +175,41 @@ def test_sampling_returns_an_item_with_the_run_in_its_claim(corpus) -> None:
     assert manifest["counts"]["kept"] == 1
 
 
+def test_a_claim_spanning_a_sentence_break_still_contains_the_quote(session) -> None:
+    cited_text = (
+        "It was submitted that a duty to act fairly arises only where the statute so provides. "
+        "That rule has been applied in several cases.\n"
+    )
+    citing_text = (
+        "As held earlier, a duty to act fairly arises only where the statute so provides. "
+        "That rule has been applied in several cases, and we follow it.\n"
+    )
+    _pair(session, "span", cited_text, citing_text)
+    items, _ = sample_base_items(session)
+    assert len(items) == 1
+    item = items[0]
+    assert item.quote.lower() in item.claim.lower()
+    assert item.claim.endswith(".")
+
+
+def test_a_claim_spanning_more_than_400_characters_is_dropped(session) -> None:
+    first = (
+        "A duty to act fairly arises only where the statute so provides, and the Tribunal must "
+        "consider the terms of the enactment before it decides whether such a duty exists in the "
+        "case before it"
+    )
+    second = (
+        "That rule has been applied in several cases, and the court has consistently required a "
+        "statutory foundation before it will imply a duty of fairness into an administrative "
+        "decision that affects the rights of a person"
+    )
+    shared = f"{first}. {second}"
+    _pair(session, "long", f"It was submitted that {shared}.\n", f"{shared} and we follow it.\n")
+    items, manifest = sample_base_items(session)
+    assert items == []
+    assert manifest["counts"]["claim_length"] == 1
+
+
 def test_the_same_seed_yields_the_same_hash(corpus) -> None:
     session, _, _ = corpus
     _, first = sample_base_items(session, seed=20261027)

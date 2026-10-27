@@ -326,12 +326,13 @@ def sample_base_items(
             counts["no_run"] += 1
             continue
 
-        words, claim_body, target_paragraph, cs, _, ts, te = match
+        words, claim_body, target_paragraph, cs, ce, ts, te = match
         if words < MIN_QUOTE_WORDS:
             counts["short_run"] += 1
             continue
 
-        start, end = sentence_around(claim_body, cs)
+        start, _ = sentence_around(claim_body, cs)
+        _, end = sentence_around(claim_body, max(cs, ce - 1))
         claim = claim_body[start:end].strip()
         if not (MIN_CLAIM_CHARS <= len(claim) <= MAX_CLAIM_CHARS):
             counts["claim_length"] += 1
