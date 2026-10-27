@@ -115,11 +115,14 @@ def test_invented_quote_downgrades_the_claim() -> None:
     assert "does not appear in the judgment" in verdict.review_reason
 
 
-def test_support_claimed_without_a_quote_is_downgraded() -> None:
+def test_support_claimed_without_a_quote_is_not_called_unsupported() -> None:
+    """A brief that paraphrases gets no verbatim quote; that is unchecked, not wrong."""
     verdict = assess_scope(CLAIM, CANDIDATES, StubModel(_assessment(quote=None, support="full")))
-    assert verdict.support == "none"
-    assert verdict.quote_match_type == "missing"
+    assert verdict.support == "not_assessed"
+    assert verdict.quote_absent
+    assert verdict.quote_match_type == "absent"
     assert verdict.needs_review
+    assert "no single passage could be quoted" in verdict.review_reason
 
 
 def test_quote_too_short_to_verify_is_downgraded() -> None:

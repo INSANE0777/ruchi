@@ -53,6 +53,7 @@ class ScopeVerdict:
     quote: str | None = None
     quote_verified: bool = False
     quote_match_type: str = "not_attempted"
+    quote_absent: bool = False
     char_start: int | None = None
     char_end: int | None = None
     dropped_conditions: list[str] = field(default_factory=list)
@@ -265,11 +266,17 @@ def assess_scope(
 
     # Quote-or-nothing, from here down.
     if not verdict.quote:
-        verdict.support = "none"
+        # No single sentence can be copied word for word -- typically because the brief paraphrases,
+        # so the paragraph supports the proposition without containing it. That is "not checked",
+        # not "checked and found wanting": calling it unsupported reported a correct citation as
+        # broken, which is the false alarm the perturbation study measured at one in three.
+        verdict.support = "not_assessed"
+        verdict.quote_absent = True
         verdict.needs_review = True
-        verdict.quote_match_type = "missing"
+        verdict.quote_match_type = "absent"
         verdict.review_reason = (
-            f"the model answered {assessment.support!r} but returned no quote, so nothing could be verified"
+            f"the model answered {assessment.support!r} but no single passage could be quoted "
+            "word for word, so extent of support was not assessed"
         )
         return verdict
 

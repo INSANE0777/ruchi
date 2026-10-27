@@ -55,8 +55,12 @@ Decide how far these paragraphs support the claim.
 
 If you answer "full" or "partial", you must quote the sentence that carries the claim, copied word for
 word from the paragraph you name, at least six words long. The quote is checked against the judgment
-automatically; a quote that is remembered, tidied or paraphrased will fail that check and the claim
-will be recorded as unsupported. If you cannot copy such a sentence, answer "none".
+automatically; a quote that is remembered, tidied or paraphrased will fail that check.
+
+If the paragraphs support the claim but no single sentence can be copied word for word -- for example
+because the brief restates the holding in its own words -- give your support level and leave the quote
+field empty. An empty quote means "not checked": the claim goes for review rather than being recorded
+as unsupported. Answer "none" only when the paragraphs do not state the claim at all.
 
 Be exacting. A brief that overstates a holding is the specific problem this check exists to catch.
 """

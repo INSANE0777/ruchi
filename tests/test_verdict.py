@@ -291,3 +291,19 @@ def test_a_resolution_review_becomes_a_review_request_not_a_finding() -> None:
     assert not verdict.findings
     assert verdict.needs_review
     assert "anonymised" in (verdict.review_reason or "")
+
+def test_a_claim_with_no_verbatim_quote_is_not_unsupported() -> None:
+    """The perturbation study's false alarms: a paraphrased claim has no sentence to copy."""
+    scope = _scope(
+        support="not_assessed",
+        model_support="partial",
+        quote=None,
+        quote_verified=False,
+    )
+    scope.quote_absent = True
+    scope.quote_match_type = "absent"
+    verdict = build_verdict(CITATION, CLAIM, FOUND, pinpoint=GOOD_PINPOINT, scope=scope)
+    assert verdict.support == "not_assessed"
+    assert verdict.needs_review
+    assert not any(f.mode == MODE_NOT_THERE for f in verdict.findings)
+    assert verdict.grade != "F"
