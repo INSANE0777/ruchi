@@ -41,6 +41,7 @@ from orderorder.db.models import (
 # subject. The quote must be longer still before it is worth calling a quotation.
 SHINGLE_WORDS = 8
 MIN_QUOTE_WORDS = 12
+PROBE_PARAGRAPHS = 24
 MIN_CLAIM_CHARS = 40
 MAX_CLAIM_CHARS = 400
 
@@ -237,7 +238,7 @@ def sample_base_items(
     # A decade with fewer distinct cited judgments than three times the quota cannot fill that pool
     # however long the walk runs, so its own cited supply is its target; otherwise the stop would
     # never fire. The same holds for a decade holding few edges into many judgments.
-    target = {decade: min(per_decade * 3, count) for decade, count in present.items()}
+    target = {decade: min(per_decade * 2, count) for decade, count in present.items()}
     counts["decades_targeted"] = len(target)
 
     rows = session.execute(
