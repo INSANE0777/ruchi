@@ -1900,8 +1900,15 @@ def perturb_sample(
     from orderorder.evaluation.perturb import sample_base_items
 
     with get_session() as session:
+        def progress(examined: int, found: int, pool: dict) -> None:
+            console.print(f"  [dim]{examined} edges, {found} candidates, {len(pool)} decades[/dim]")
+
         items, manifest = sample_base_items(
-            session, per_decade=per_decade, seed=seed, max_edges=max_edges
+            session,
+            per_decade=per_decade,
+            seed=seed,
+            max_edges=max_edges,
+            progress=progress,
         )
     database = get_settings().data_dir / "orderorder.sqlite3"
     if database.exists():
