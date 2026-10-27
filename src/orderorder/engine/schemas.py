@@ -10,13 +10,46 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 SupportLevel = Literal["full", "partial", "none", "contradicted"]
 Modality = Literal["must", "may", "should", "observed", "unclear"]
 
 
-class AtomicClaim(BaseModel):
+class _StringListFields(BaseModel):
+    """Models whose `list[str]` fields tolerate the shapes a model actually returns.
+
+    A model asked for an array sometimes answers with one sentence. Rejecting the whole assessment
+    over that threw away a usable answer and left the claim looking "needs review" instead of
+    broken, so a non-list becomes a one-element list here. `check_fields=False` lets one validator
+    serve models that carry only some of these fields.
+    """
+
+    @field_validator(
+        "conditions_stated",
+        "dropped_conditions",
+        "missing",
+        "distinguishing_facts",
+        "shared_facts",
+        "kept_terms",
+        mode="before",
+        check_fields=False,
+    )
+    @classmethod
+    def _as_string_list(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            text = value.strip()
+            return [text] if text else []
+        if isinstance(value, dict):
+            return [str(item) for item in value.values()]
+        if isinstance(value, list):
+            return [item if isinstance(item, str) else str(item) for item in value]
+        return [str(value)]
+
+
+class AtomicClaim(_StringListFields):
     """One indivisible assertion pulled out of a proposition in a brief."""
 
     text: str = Field(description="The single assertion, stated in one sentence.")
@@ -43,7 +76,7 @@ class ClaimDecomposition(BaseModel):
     )
 
 
-class ScopeAssessment(BaseModel):
+class ScopeAssessment(_StringListFields):
     """The model's reading of whether one paragraph supports one claim, and how far.
 
     `quote` must be copied verbatim from the paragraph. It is string-matched afterwards, so an
@@ -88,7 +121,7 @@ class ScopeAssessment(BaseModel):
     )
 
 
-class ChallengeAssessment(BaseModel):
+class ChallengeAssessment(_StringListFields):
     """A second, independent reading of whether one sentence states one claim.
 
     Deliberately not the same shape as `ScopeAssessment`. This model is never shown the first
@@ -173,7 +206,7 @@ class WeightAssessment(BaseModel):
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
-class ApplicabilityAssessment(BaseModel):
+class ApplicabilityAssessment(_StringListFields):
     """Whether the cited case governs the facts of the matter actually before the court.
 
     `quote` must be copied verbatim from the judgment, and is required when the answer is
@@ -204,7 +237,7 @@ class ApplicabilityAssessment(BaseModel):
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
-class Restatement(BaseModel):
+class Restatement(_StringListFields):
     """A proposition put in a lawyer's own words rather than the court's.
 
     This one is not part of the engine. It exists so the retrieval evaluation can ask a question the
