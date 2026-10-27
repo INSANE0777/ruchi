@@ -1,0 +1,34 @@
+{
+  "seed": 20261027,
+  "per_decade": 25,
+  "max_per_judgment": 2,
+  "max_edges": 6000,
+  "shingle_words": 8,
+  "min_quote_words": 12,
+  "counts": {
+    "decades_targeted": 8,
+    "edges_seen": 6000,
+    "no_run": 3708,
+    "claim_length": 442,
+    "short_run": 41,
+    "no_text": 27,
+    "judgment_cap": 32,
+    "decade_full": 1489,
+    "multi_citation": 1,
+    "edge_cap": 1,
+    "decade_quota": 83,
+    "kept": 177
+  },
+  "decades": {
+    "1950": 12,
+    "1960": 25,
+    "1970": 25,
+    "1980": 25,
+    "1990": 24,
+    "2000": 25,
+    "2010": 25,
+    "2020": 16
+  },
+  "items_sha256": "98d722a0c0207c8ed49ae60906a6fffb203eb052c4bb479af5a3c57547ba89d4",
+  "corpus_sha256": "236982f50b422b0beaad46c2d04a3ab046054d32d2dac7997e827c0567fc204c"
+}
