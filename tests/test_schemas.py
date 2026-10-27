@@ -4,9 +4,14 @@ A model sometimes answers a `list[str]` field with one sentence instead of a JSO
 rejected the whole assessment, the engine swallowed the error and fell back to "needs review", so a
 degraded model looked like a cautious one. These tests pin the coercion, and pin it on a second
 model so the validator stays shared rather than copied into `ScopeAssessment` alone.
+
+The same reasoning covers `court_modality`: a court that "will" do something is speaking in a
+modality the literal does not name, and the reading is a hint rather than the point of the answer.
 """
 
 from __future__ import annotations
+
+import pytest
 
 from orderorder.engine.schemas import AtomicClaim, ChallengeAssessment, ScopeAssessment
 
@@ -91,3 +96,26 @@ def test_full_scope_payload_still_validates() -> None:
     assert answer.dropped_conditions == ["the misrepresentation induced the contract"]
     assert answer.support == "partial"
     assert answer.confidence == 0.7
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ("will", "unclear"),
+        (" Must ", "must"),
+        ("may", "may"),
+        (None, "unclear"),
+    ],
+)
+def test_court_modality_outside_the_literal_becomes_unclear(given: object, expected: str) -> None:
+    answer = ScopeAssessment.model_validate({"support": "partial", "court_modality": given})
+
+    assert answer.court_modality == expected
+
+
+def test_scope_with_an_unexpected_auxiliary_verb_still_validates() -> None:
+    answer = ScopeAssessment.model_validate({**FULL_SCOPE, "court_modality": "will"})
+
+    assert answer.court_modality == "unclear"
+    assert answer.support == "partial"
+    assert answer.quote == FULL_SCOPE["quote"]

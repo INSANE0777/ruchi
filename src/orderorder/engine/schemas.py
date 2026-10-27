@@ -8,7 +8,7 @@ overridden. The schemas exist to make the model's answer *checkable*, not to mak
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -119,6 +119,18 @@ class ScopeAssessment(_StringListFields):
         le=1.0,
         description="How sure you are, 0 to 1. Omit only if you genuinely cannot say.",
     )
+
+    @field_validator("court_modality", mode="before")
+    @classmethod
+    def _modality_or_unclear(cls, value: object) -> str:
+        """Keep a modality the literal does not name from discarding the whole assessment.
+
+        A model answering "will" is describing the court's language, not breaking the contract:
+        the field is a hint, and `unclear` is the honest reading of a hint that did not parse.
+        """
+        if isinstance(value, str) and value.strip().lower() in get_args(Modality):
+            return value.strip().lower()
+        return "unclear"
 
 
 class ChallengeAssessment(_StringListFields):
