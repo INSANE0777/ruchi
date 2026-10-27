@@ -165,9 +165,6 @@ def _item_id(citing_key: str, citing_para: str, cited_key: str, cited_para: str)
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 
-def _fts_phrase(words: list[str]) -> str:
-    return '"' + " ".join(word.replace('"', "") for word in words) + '"'
-
 
 def _window(body: str) -> list[str] | None:
     """Eight consecutive words from the middle of a paragraph, where the holding usually sits."""
@@ -178,15 +175,24 @@ def _window(body: str) -> list[str] | None:
     return [token.lower() for token in tokens[start : start + SHINGLE_WORDS]]
 
 
-def _search_bodies(session: Session, judgment_id: str, phrase: str, limit: int = 5) -> list[str]:
-    """Paragraph bodies of one judgment that contain the phrase, via the full-text index."""
-    rows = session.execute(
-        sql_text(
-            "SELECT body FROM paragraph_fts WHERE paragraph_fts MATCH :q AND judgment_id = :j LIMIT :n"
-        ),
-        {"q": phrase, "j": judgment_id, "n": limit},
-    ).all()
-    return [row[0] for row in rows]
+def _collapse(text: str) -> tuple[str, str]:
+    """Lowercase words joined by one space, kept beside the raw text so offsets still map home."""
+    return " ".join(WORD.findall(text.lower())), text
+
+
+def _matching_bodies(session: Session, judgment_id: str, window: list[str]) -> list[str]:
+    """Raw paragraph bodies of one judgment that contain the window, without a full-text query.
+
+    An eight-word run is an exact string, so the search is a substring test over that judgment's
+    paragraphs. The full-text index is built for ranked term queries and `judgment_id` is an
+    unindexed column there, so every probe searched the whole 707,647-row index and filtered
+    afterwards. Twenty-four of those per edge is what made the walk take an hour.
+    """
+    _, paragraphs = _paragraphs(session, judgment_id)
+    needle = " ".join(window)
+    return [
+        raw for raw in (paragraph.body for paragraph in paragraphs) if needle in _collapse(raw)[0]
+    ]
 
 
 def _decade_counts(session: Session) -> tuple[dict[int, int], dict[int, int]]:
@@ -302,7 +308,7 @@ def sample_base_items(
             window = _window(paragraph.body)
             if window is None or len(paragraph.body) < MIN_CLAIM_CHARS:
                 continue
-            for body in _search_bodies(session, citing.id, _fts_phrase(window)):
+            for body in _matching_bodies(session, citing.id, window):
                 detail = _shared_run_detail(body, paragraph.body)
                 if detail is None:
                     continue
