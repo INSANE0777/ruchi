@@ -28,7 +28,14 @@ from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
 from orderorder.citations.grammar import extract_citations
-from orderorder.db.models import CitationAlias, CitationEdge, Judgment, JudgmentTextVersion, Paragraph
+from orderorder.db.models import (
+    CitationAlias,
+    CitationEdge,
+    Judgment,
+    JudgmentTextVersion,
+    Opinion,
+    Paragraph,
+)
 
 # Eight consecutive words is long enough that a shared run means the same sentence, not the same
 # subject. The quote must be longer still before it is worth calling a quotation.
@@ -133,11 +140,21 @@ def _text_version(session: Session, judgment_id: str) -> JudgmentTextVersion | N
 
 
 def _paragraphs(session: Session, judgment_id: str) -> tuple[JudgmentTextVersion, list[Paragraph]]:
+    """The preferred version's paragraphs, minus the publisher's headnote.
+
+    The headnote is the reporter's summary, not the court's words, so a quote drawn from it would
+    be ground truth for a proposition the judgment never decided. `engine.search.build_index`
+    excludes it for the same reason.
+    """
     version = _text_version(session, judgment_id)
     if version is None:
         return None, []
     rows = session.execute(
-        select(Paragraph).where(Paragraph.text_version_id == version.id).order_by(Paragraph.seq)
+        select(Paragraph)
+        .outerjoin(Opinion, Opinion.id == Paragraph.opinion_id)
+        .where(Paragraph.text_version_id == version.id)
+        .where((Opinion.kind.is_(None)) | (Opinion.kind != "headnote"))
+        .order_by(Paragraph.seq)
     ).scalars()
     return version, list(rows)
 
@@ -181,6 +198,12 @@ def _decade_counts(session: Session) -> dict[int, int]:
     return {int(decade): int(count) for decade, count in rows}
 
 
+def _edge_order(seed: int, citing_id: str, cited_id: str, alias: str | None) -> str:
+    """Seeded sort key over the edge's stable content, so the walk ignores ingestion order."""
+    raw = f"{seed}:{citing_id}:{cited_id}:{alias or ''}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def sample_base_items(
     session: Session,
     *,
@@ -194,35 +217,36 @@ def sample_base_items(
 
     Each edge costs a handful of full-text probes rather than a paragraph-by-paragraph
     comparison: eight words from the middle of a cited paragraph are searched inside the citing
-    judgment, and only a hit that really contains them becomes an item. The walk stops as soon as
-    every decade holds three times its quota, so the work is bounded by the quota, not the corpus.
+    judgment, and only a hit that really contains them becomes an item. Edges are walked in a
+    seeded hash order rather than by id, so the sample is never just the earliest-ingested edges,
+    and the walk stops once every decade holds three times its quota - or all the judgments it
+    has, when a decade is too small to supply that many.
     """
     counts: Counter[str] = Counter()
     present = _decade_counts(session)
-    target = {decade: per_decade * 3 for decade, count in present.items() if count >= per_decade}
-    if not target:
-        # A corpus too small to fill one decade still owes each decade it has a shot at.
-        target = {decade: max(count, 1) for decade, count in present.items()}
+    # A decade holding fewer than three times the quota cannot fill that pool however long the
+    # walk runs, so its own supply is its target; otherwise the stop would never fire.
+    target = {decade: min(per_decade * 3, count) for decade, count in present.items()}
     counts["decades_targeted"] = len(target)
 
-    edges = session.execute(
+    rows = session.execute(
         select(
-            CitationEdge.id,
             CitationEdge.citing_id,
             CitationEdge.cited_id,
             CitationEdge.cited_alias,
-        )
-        .where(CitationEdge.cited_id.is_not(None))
-        .order_by(CitationEdge.id)
-        .execution_options(yield_per=500)
-    )
+        ).where(CitationEdge.cited_id.is_not(None))
+    ).all()
+    edges = sorted(rows, key=lambda row: _edge_order(seed, row[0], row[1], row[2]))
 
     candidates: list[BaseItem] = []
     pool: Counter[int] = Counter()
     per_citing: Counter[str] = Counter()
     examined = 0
-    for _edge_id, citing_id, cited_id, alias in edges:
-        if examined >= max_edges or (target and all(pool[d] >= n for d, n in target.items())):
+    for citing_id, cited_id, alias in edges:
+        if target and all(pool[d] >= n for d, n in target.items()):
+            break
+        if examined >= max_edges:
+            counts["edge_cap"] = 1
             break
         examined += 1
         if progress is not None and examined % 1000 == 0:
@@ -581,9 +605,9 @@ def build_arms(
 # --- scoring ----------------------------------------------------------------------------------
 
 
-def _interval(k: int, n: int) -> dict[str, float | int]:
+def _interval(k: int, n: int) -> dict[str, float | int | bool]:
     point, low, high = wilson(k, n)
-    return {"point": point, "low": low, "high": high, "n": n}
+    return {"point": point, "low": low, "high": high, "n": n, "suppressed": n < 10}
 
 
 def wilson(k: int, n: int, *, z: float = 1.96) -> tuple[float, float, float]:
@@ -623,13 +647,26 @@ def classify(arm: ArmItem, row: dict) -> str:
 
 
 def summarise(arms: list[ArmItem], rows: list[dict]) -> dict:
-    """Per-arm outcomes with intervals. No pooled rate, and nothing below n = 10 is published."""
-    outcome_by_key = {(row.get("arm"), row.get("item_id")): classify(arm, row) for arm in arms for row in rows if row.get("arm") == arm.arm and row.get("item_id") == arm.item_id}
+    """Per-arm outcomes with intervals. No pooled rate, and no rate is published below n = 10."""
+    # A retried item leaves both the errored attempt and the good one in the cache. Collapse them
+    # first: the last attempt that produced a result wins, and an item that only ever errored keeps
+    # its last error so the failure is still counted once.
+    latest: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        key = (row.get("arm"), row.get("item_id"))
+        if key not in latest or not row.get("error") or latest[key].get("error"):
+            latest[key] = row
+
     by_arm: dict[str, list[str]] = {}
+    seen: set[tuple[str, str]] = set()
     for arm in arms:
-        outcome = outcome_by_key.get((arm.arm, arm.item_id))
-        if outcome is not None:
-            by_arm.setdefault(arm.arm, []).append(outcome)
+        key = (arm.arm, arm.item_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        row = latest.get(key)
+        if row is not None:
+            by_arm.setdefault(arm.arm, []).append(classify(arm, row))
 
     report: dict[str, dict] = {}
     for arm_name, outcomes in by_arm.items():
@@ -639,7 +676,7 @@ def summarise(arms: list[ArmItem], rows: list[dict]) -> dict:
         clean_n = counts["pass"] + counts["wrong_flag"]
         cell: dict = {
             "constructed": len(outcomes),
-            "intended": sum(1 for a in arms if a.arm == arm_name),
+            "intended": len({(a.arm, a.item_id) for a in arms if a.arm == arm_name}),
             **{key: counts[key] for key in ("pass", "wrong_flag", "caught", "not_caught", "abstain", "error")},
             "suppressed": len(outcomes) < 10,
         }
@@ -649,7 +686,7 @@ def summarise(arms: list[ArmItem], rows: list[dict]) -> dict:
             cell["decided_catch"] = _interval(counts["caught"], decided_n)
             cell["all_in_catch"] = _interval(counts["caught"], all_n)
         report[arm_name] = cell
-    return {"arms": report, "rows": len(rows)}
+    return {"arms": report, "rows": len(latest)}
 
 
 # --- runner -----------------------------------------------------------------------------------
@@ -745,17 +782,25 @@ def format_perturb(summary: dict) -> list[str]:
             lines.append("  suppressed: fewer than ten items")
         elif arm.endswith("clean"):
             rate = cell["false_alarm"]
-            lines.append(
-                f"  false alarms {rate['point']:.0%} [{rate['low']:.0%}-{rate['high']:.0%}]"
-                f"  n={rate['n']}"
-            )
+            if rate["suppressed"]:
+                lines.append("  fewer than ten clean items")
+            else:
+                lines.append(
+                    f"  false alarms {rate['point']:.0%} [{rate['low']:.0%}-{rate['high']:.0%}]"
+                    f"  n={rate['n']}"
+                )
         else:
             decided = cell["decided_catch"]
-            all_in = cell["all_in_catch"]
-            lines.append(
-                f"  decided catch {decided['point']:.0%}"
-                f" [{decided['low']:.0%}-{decided['high']:.0%}]  n={decided['n']}"
-            )
-            lines.append(f"  all-in catch {all_in['point']:.0%}  n={all_in['n']}")
+            # With nothing decided there is no catch rate to state; an all-in "0%" would present
+            # an abstention as a measured miss.
+            if decided["suppressed"]:
+                lines.append("  fewer than ten decided")
+            else:
+                all_in = cell["all_in_catch"]
+                lines.append(
+                    f"  decided catch {decided['point']:.0%}"
+                    f" [{decided['low']:.0%}-{decided['high']:.0%}]  n={decided['n']}"
+                )
+                lines.append(f"  all-in catch {all_in['point']:.0%}  n={all_in['n']}")
         lines.append("")
     return lines

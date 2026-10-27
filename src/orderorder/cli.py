@@ -1860,13 +1860,6 @@ def stats() -> None:
             console.print(f"date range: {earliest} to {latest}")
 
 
-def main() -> None:  # pragma: no cover
-    app()
-
-
-if __name__ == "__main__":  # pragma: no cover
-    main()
-
 # --- the perturbation study -------------------------------------------------------------------
 
 perturb_app = typer.Typer(
@@ -1897,6 +1890,7 @@ def _write_jsonl(path: Path, rows: list) -> None:
 def perturb_sample(
     per_decade: int = typer.Option(25, help="Items per decade of the cited judgment."),
     seed: int = typer.Option(20261027, help="Sampling seed."),
+    max_edges: int = typer.Option(20000, help="Citation edges to examine before giving up."),
     out: str = typer.Option("evals/perturb", help="Directory for items.jsonl and manifest.json."),
 ) -> None:
     """Draw real citations that reproduce a paragraph of the judgment they cite."""
@@ -1906,7 +1900,9 @@ def perturb_sample(
     from orderorder.evaluation.perturb import sample_base_items
 
     with get_session() as session:
-        items, manifest = sample_base_items(session, per_decade=per_decade, seed=seed)
+        items, manifest = sample_base_items(
+            session, per_decade=per_decade, seed=seed, max_edges=max_edges
+        )
     database = get_settings().data_dir / "orderorder.sqlite3"
     if database.exists():
         digest = hashlib.sha256()
@@ -2058,3 +2054,11 @@ def perturb_show(
     console.print(f"  claim: {escape(row['claim'])}")
     console.print(f"  quote: {escape(row['quote'])}  ({row['quote_words']} words)")
     console.print(f"  citation: {escape(row['citation_raw'])}")
+
+
+def main() -> None:  # pragma: no cover
+    app()
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()

@@ -9,6 +9,8 @@ the console down. Rich reads `[...]` in printed text as markup, so a title conta
 from __future__ import annotations
 
 import io
+import subprocess
+import sys
 
 from typer.testing import CliRunner
 
@@ -106,3 +108,23 @@ def test_perturb_report_rebuilds_a_table_with_no_model(tmp_path, monkeypatch) ->
     assert "verbatim_wrong_paragraph" in text
     assert "decided catch 75%" in text
     assert "n=12" in text
+
+
+def test_the_perturb_group_answers_through_the_app() -> None:
+    result = runner.invoke(cli.app, ["eval", "perturb", "--help"])
+    assert result.exit_code == 0, result.output
+    assert "sample" in result.output
+
+
+def test_python_m_registers_the_perturb_commands_before_main_runs() -> None:
+    """`python -m orderorder.cli` runs `main()` at the guard, so the group must already be registered."""
+    result = subprocess.run(
+        [sys.executable, "-m", "orderorder.cli", "eval", "perturb", "--help"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "sample" in result.stdout

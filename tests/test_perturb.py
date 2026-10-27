@@ -12,8 +12,16 @@ import json
 from collections import Counter
 
 import pytest
+from sqlalchemy import delete, select
 
-from orderorder.db.models import CitationAlias, CitationEdge, Judgment
+from orderorder.db.models import (
+    CitationAlias,
+    CitationEdge,
+    Judgment,
+    JudgmentTextVersion,
+    Opinion,
+    Paragraph,
+)
 from orderorder.engine.search import build_index
 from orderorder.evaluation.perturb import (
     ArmItem,
@@ -21,6 +29,7 @@ from orderorder.evaluation.perturb import (
     ParaphraseOut,
     build_arms,
     classify,
+    format_perturb,
     longest_shared_run,
     make_paraphrases,
     run_arms,
@@ -56,7 +65,7 @@ correctly found. Nothing in the later decisions disturbs that position.
 """
 
 
-def _judgment(session, key: str, title: str, text: str, *, year: int = 2019, bench: int = 2):
+def _judgment(session, key: str, title: str, text: str, *, year: int | None = 2019, bench: int = 2):
     judgment = Judgment(
         canonical_key=key,
         court="Supreme Court of India",
@@ -64,7 +73,7 @@ def _judgment(session, key: str, title: str, text: str, *, year: int = 2019, ben
         source="aws_open_data",
         source_id=key,
         bench_strength=bench,
-        decided_on=dt.date(year, 6, 1),
+        decided_on=dt.date(year, 6, 1) if year is not None else None,
     )
     session.add(judgment)
     session.flush()
@@ -72,7 +81,7 @@ def _judgment(session, key: str, title: str, text: str, *, year: int = 2019, ben
         CitationAlias(
             judgment_id=judgment.id,
             reporter="INSC",
-            citation_string=f"{year} INSC 1",
+            citation_string=f"{year or 2021} INSC 1",
             normalized=f"INSC:{key}",
         )
     )
@@ -170,6 +179,162 @@ def test_the_same_seed_yields_the_same_hash(corpus) -> None:
     _, second = sample_base_items(session, seed=20261027)
     assert first["items_sha256"] == second["items_sha256"]
     assert first["counts"] == second["counts"]
+
+
+def _proposition(mark: str) -> str:
+    """Long enough to be a quote, and unique so only its own paragraph can match it."""
+    return (
+        f"The rule stated in proposition {mark} is that a misrepresentation vitiates consent only "
+        f"where it induced the contract, and the burden of proving inducement lies on the party "
+        f"alleging it."
+    )
+
+
+def _cited_copies(
+    session, year: int, count: int, tag: str, *, copies: int = 1
+) -> list[tuple[str, str, str]]:
+    """`count` cited judgments, each copied by `copies` undated citing judgments. Returns the edges."""
+    edges = []
+    for i in range(count):
+        mark = f"{tag}{i}"
+        cited = _judgment(
+            session, f"INSC:{year}:{mark}", f"CITED {mark}", f"1. {_proposition(mark)}.\n", year=year
+        )
+        for copy in range(copies):
+            citing = _judgment(
+                session,
+                f"INSC:2021:{mark}-{copy}",
+                f"CITING {mark}-{copy}",
+                f"1. As held in ALPHA versus BETA, {_proposition(mark)}, and the appeal must fail.\n",
+                year=None,
+            )
+            edges.append((citing.id, cited.id, f"{year} INSC {mark}"))
+    for citing_id, cited_id, alias in edges:
+        session.add(
+            CitationEdge(citing_id=citing_id, cited_id=cited_id, cited_alias=alias, source="test")
+        )
+    session.commit()
+    build_index(session)
+    return edges
+
+
+def test_the_sample_does_not_depend_on_the_order_edges_were_inserted(session) -> None:
+    """The walk follows a seeded hash of each edge, not the order ingestion wrote it in."""
+    citing = _judgment(
+        session,
+        "INSC:2021:order",
+        "CITING versus ORDER",
+        "\n\n".join(
+            f"{i + 1}. As held in ALPHA versus BETA, {_proposition(f'order{i}')}, and the appeal fails."
+            for i in range(6)
+        ),
+        year=None,
+    )
+    edges = []
+    for i in range(6):
+        cited = _judgment(
+            session,
+            f"INSC:2015:order{i}",
+            f"CITED order{i}",
+            f"1. {_proposition(f'order{i}')}.\n",
+            year=2015,
+        )
+        edges.append((citing.id, cited.id, f"2015 INSC order{i}"))
+    for citing_id, cited_id, alias in edges:
+        session.add(
+            CitationEdge(citing_id=citing_id, cited_id=cited_id, cited_alias=alias, source="test")
+        )
+    session.commit()
+    build_index(session)
+
+    # One item per citing judgment, so the one edge the walk reaches first decides the sample.
+    items, first = sample_base_items(session, per_decade=1, max_per_judgment=1)
+    assert len(items) == 1
+
+    session.execute(delete(CitationEdge))
+    session.commit()
+    for citing_id, cited_id, alias in reversed(edges):
+        session.add(
+            CitationEdge(citing_id=citing_id, cited_id=cited_id, cited_alias=alias, source="test")
+        )
+    session.commit()
+
+    again, second = sample_base_items(session, per_decade=1, max_per_judgment=1)
+    assert [item.item_id for item in again] == [item.item_id for item in items]
+    assert second["items_sha256"] == first["items_sha256"]
+
+
+def test_a_decade_with_less_supply_than_the_pool_target_stops_before_the_cap(session) -> None:
+    # Three judgments in one decade is a pool target of three, not three times the quota. The old
+    # target of six could never be reached from three judgments, so the walk burned the whole cap.
+    _cited_copies(session, 2015, 3, "small", copies=2)
+    items, manifest = sample_base_items(session, per_decade=2, max_edges=5)
+    assert manifest["counts"]["edges_seen"] < 5
+    assert not manifest["counts"].get("edge_cap")
+    assert len(items) == 2
+
+
+def test_the_edge_cap_is_recorded_when_a_decade_cannot_be_filled(session) -> None:
+    for i in range(4):
+        _pair(session, f"cap{i}", "1. Costs and interim relief only.\n", "1. A wholly different matter.\n")
+    items, manifest = sample_base_items(session, per_decade=1, max_edges=2)
+    assert items == []
+    assert manifest["counts"]["edges_seen"] == 2
+    assert manifest["counts"]["edge_cap"] == 1
+
+
+HEADNOTE = (
+    "The editorial note observes that interim custody is decided on the welfare of the child "
+    "and not on the wealth of the parents in every such dispute."
+)
+
+
+def test_a_quote_that_only_exists_in_a_headnote_yields_no_item(session) -> None:
+    cited = _judgment(
+        session,
+        "INSC:2015:hn",
+        "ALPHA versus BETA",
+        "1. The appeal is dismissed with no order as to costs.\n",
+        year=2015,
+    )
+    version = session.scalars(
+        select(JudgmentTextVersion).where(JudgmentTextVersion.judgment_id == cited.id)
+    ).one()
+    opinion = Opinion(
+        text_version_id=version.id, kind="headnote", author=None, seq_start=2, seq_end=2
+    )
+    session.add(opinion)
+    session.flush()
+    session.add(
+        Paragraph(
+            text_version_id=version.id,
+            seq=2,
+            printed_label=None,
+            opinion_id=opinion.id,
+            role=None,
+            body=HEADNOTE,
+            char_start=0,
+            char_end=len(HEADNOTE),
+        )
+    )
+    citing = _judgment(
+        session,
+        "INSC:2019:hn",
+        "GAMMA versus DELTA",
+        "1. As held in ALPHA versus BETA, the editorial note observes that interim custody is decided "
+        "on the welfare of the child and not on the wealth of the parents in every such dispute, and "
+        "so the plea fails.\n",
+        year=2019,
+    )
+    session.add(
+        CitationEdge(citing_id=citing.id, cited_id=cited.id, cited_alias="2015 INSC hn", source="test")
+    )
+    session.commit()
+    build_index(session)
+
+    items, manifest = sample_base_items(session)
+    assert items == []
+    assert manifest["counts"]["no_run"] == 1
 
 
 def test_an_edge_without_a_shared_run_is_counted_and_dropped(session) -> None:
@@ -430,6 +595,44 @@ def test_a_cell_below_ten_is_suppressed() -> None:
     rows = [_row(item_id="x", arm="verbatim_wrong_paragraph") for _ in range(9)]
     summary = summarise(arms, rows)
     assert summary["arms"]["verbatim_wrong_paragraph"].get("suppressed") is True
+
+
+def test_a_retried_row_counts_once_and_the_good_row_decides() -> None:
+    # `perturb report` builds one arm per cache line, so summarise must cope with two arms
+    # naming the same item as well as with two rows for one arm.
+    arms = [
+        _arm("verbatim_wrong_paragraph", "x"),
+        _arm("verbatim_wrong_paragraph", "x"),
+    ]
+    errored = _row(item_id="x", arm="verbatim_wrong_paragraph", error="provider", findings=[])
+    good = _row(
+        item_id="x", arm="verbatim_wrong_paragraph", findings=[{"mode": 12, "label": "p"}]
+    )
+    for rows in ([errored, good], [good, errored]):
+        cell = summarise(arms, rows)["arms"]["verbatim_wrong_paragraph"]
+        assert cell["constructed"] == 1
+        assert cell["intended"] == 1
+        assert cell["caught"] == 1
+        assert cell["error"] == 0
+
+
+def test_an_arm_that_only_abstained_publishes_no_rate() -> None:
+    arms = [_arm("verbatim_wrong_paragraph", f"x{i}") for i in range(20)]
+    rows = [
+        _row(item_id=f"x{i}", arm="verbatim_wrong_paragraph", needs_review=True, support="not_assessed")
+        for i in range(20)
+    ]
+    summary = summarise(arms, rows)
+    cell = summary["arms"]["verbatim_wrong_paragraph"]
+    assert cell["constructed"] == 20
+    assert cell["suppressed"] is False
+    assert cell["decided_catch"]["n"] == 0
+    assert cell["decided_catch"]["suppressed"] is True
+
+    table = "\n".join(format_perturb(summary))
+    assert "decided catch" not in table
+    assert "fewer than ten decided" in table
+    assert "0%" not in table
 
 
 # --- runner -----------------------------------------------------------------------------------
