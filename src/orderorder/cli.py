@@ -2102,6 +2102,13 @@ def perturb_run(
             "support": verdict.support,
             "quote_verified": verdict.quote_verified,
             "seconds": round(time.perf_counter() - started, 2),
+            # Kept because a decision cannot be audited afterwards without them: the paragraph the
+            # brief claimed, the paragraph the engine placed the evidence in, and the words it found.
+            "citation_raw": arm.citation,
+            "claimed_pinpoint": getattr(verdict, "claimed_pinpoint", None),
+            "located_label": getattr(verdict.scope, "located_label", None),
+            "pinpoint_unchecked": getattr(verdict.scope, "pinpoint_unchecked", False),
+            "quote": getattr(verdict, "quote", None),
             "model_support": getattr(verdict.scope, "model_support", None),
             "quote_match_type": getattr(verdict.scope, "quote_match_type", None),
             "needs_review": verdict.needs_review,
