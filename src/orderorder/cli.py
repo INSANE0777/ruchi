@@ -45,11 +45,14 @@ Measuring both:
     orderorder eval search               score the search direction
     orderorder eval gate                 what the drafting gate lets through, and throws out
     orderorder eval contrary             the same holding put both ways, and what comes back
+    orderorder eval label --out x.csv    a sheet a person fills in: does the paragraph support the claim
+    orderorder eval label-apply --sheet x.csv  write those answers back, dry by default
 """
 
 from __future__ import annotations
 
 import asyncio
+import csv
 import os
 import sys
 import time
@@ -95,8 +98,9 @@ from orderorder.evaluation import contrary as contrary_eval
 from orderorder.evaluation import gate as gate_eval
 from orderorder.evaluation import retrieval
 from orderorder.evaluation.generate import generate as generate_gold
-from orderorder.evaluation.gold import read_gold, write_gold
+from orderorder.evaluation.gold import GoldItem, read_gold, write_gold
 from orderorder.evaluation.gold import summarise as summarise_gold
+from orderorder.evaluation.labels import apply_sheet, export_sheet, load_gold
 from orderorder.evaluation.run import format_disagreements, format_report, run_gold
 from orderorder.ingest import aliases as alias_learning
 from orderorder.ingest import bulk, repair
@@ -745,6 +749,58 @@ def eval_run(
         Path(report).parent.mkdir(parents=True, exist_ok=True)
         Path(report).write_text("\n".join(lines) + "\n", encoding="utf-8")
         console.print(f"[dim]written to {report}[/dim]")
+
+
+@eval_app.command("label")
+def eval_label(
+    gold: str = typer.Option("evals/gold.jsonl", help="Gold set to draw items from."),
+    out: str = typer.Option(..., "--out", help="CSV sheet to write."),
+    limit: int = typer.Option(60, help="How many items to put on the sheet."),
+    seed: int = typer.Option(7, help="Which items get drawn. Change it for a different sheet."),
+) -> None:
+    """Write a CSV for a person to mark how far each cited paragraph supports its claim."""
+    items = load_gold(Path(gold))
+    if not items:
+        console.print(f"[red]no gold set at {gold}[/red]")
+        raise typer.Exit(1)
+    with get_session() as session:
+        path = export_sheet(items, session, limit=limit, seed=seed, out=Path(out))
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = sum(1 for _ in csv.DictReader(handle))
+    console.print(f"[green]label sheet[/green] {rows} items written to {path}")
+
+
+@eval_app.command("label-apply")
+def eval_label_apply(
+    gold: str = typer.Option("evals/gold.jsonl", help="Gold set the sheet was drawn from."),
+    sheet: str = typer.Option(..., "--sheet", help="Filled CSV sheet."),
+    write: bool = typer.Option(False, "--write", help="Write the labels back to the gold file."),
+) -> None:
+    """Copy filled support labels back into the gold set. Dry run unless --write."""
+    items = load_gold(Path(gold))
+    if not items:
+        console.print(f"[red]no gold set at {gold}[/red]")
+        raise typer.Exit(1)
+    before = [(item.get("labels") or {}).get("support") for item in items]
+    try:
+        apply_sheet(items, Path(sheet))
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+    changed = sum(
+        was != (item.get("labels") or {}).get("support")
+        for was, item in zip(before, items, strict=True)
+    )
+    if not write:
+        noun = "label" if changed == 1 else "labels"
+        console.print(f"[yellow]dry run[/yellow]: {changed} {noun} would change; {gold} untouched")
+        return
+    if not changed:
+        console.print(f"[green]nothing to change[/green]: {gold} untouched")
+        return
+    write_gold([GoldItem.from_dict(item) for item in items], Path(gold))
+    noun = "label" if changed == 1 else "labels"
+    console.print(f"[green]{changed} {noun} written[/green] to {gold}")
 
 
 @eval_app.command("paraphrase")

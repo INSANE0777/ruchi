@@ -13,6 +13,8 @@ from typing import Literal, get_args
 from pydantic import BaseModel, Field, field_validator
 
 SupportLevel = Literal["full", "partial", "none", "contradicted"]
+# The one allowlist, shared by the schema above and the human labelling sheet.
+SUPPORT_LEVELS = get_args(SupportLevel)
 Modality = Literal["must", "may", "should", "observed", "unclear"]
 
 
