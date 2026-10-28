@@ -52,6 +52,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -2010,6 +2011,7 @@ def perturb_run(
     console.print(f"[bold]{len(planned)}[/bold] arm items, {workers} workers")
 
     def verify(arm: ArmItem) -> dict:
+        started = time.perf_counter()
         citation = parse_citation(arm.citation)
         if citation is None:
             return {"error": f"unparsable citation: {arm.citation}"}
@@ -2019,6 +2021,7 @@ def perturb_run(
             "existence": verdict.existence,
             "support": verdict.support,
             "quote_verified": verdict.quote_verified,
+            "seconds": round(time.perf_counter() - started, 2),
             "model_support": getattr(verdict.scope, "model_support", None),
             "quote_match_type": getattr(verdict.scope, "quote_match_type", None),
             "needs_review": verdict.needs_review,
@@ -2028,9 +2031,20 @@ def perturb_run(
             "model_id": getattr(scope_model, "model_id", get_settings().llm_primary),
         }
 
+    done_count = 0
+
+    def on_result(row: dict) -> None:
+        nonlocal done_count
+        done_count += 1
+        if done_count % 20 == 0:
+            console.print(
+                f"  [dim]{done_count}/{len(planned)} arms · {row.get('seconds')}s last[/dim]"
+            )
+
     run_arms(
         planned,
         verify_fn=verify,
+        on_result=on_result,
         cache_path=Path(cache),
         workers=workers,
         model_id=getattr(scope_model, "model_id", None) or get_settings().llm_primary,
