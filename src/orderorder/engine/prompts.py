@@ -34,7 +34,7 @@ Proposition:
 {proposition}
 """
 
-SCOPE_VERSION = "scope-v1"
+SCOPE_VERSION = "scope-v2"
 SCOPE_PROMPT = """You are opposing counsel checking whether a judgment supports a claim made in a brief.
 
 The claim, taken from the brief:
@@ -55,7 +55,8 @@ Decide how far these paragraphs support the claim.
 
 If you answer "full" or "partial", you must quote the sentence that carries the claim, copied word for
 word from the paragraph you name, at least six words long. The quote is checked against the judgment
-automatically; a quote that is remembered, tidied or paraphrased will fail that check.
+automatically; a quote that is remembered, tidied or paraphrased will fail that check. If no sentence
+can be copied word for word, answer the support level and leave the quote empty.
 
 If the paragraphs support the claim but no single sentence can be copied word for word -- for example
 because the brief restates the holding in its own words -- give your support level and leave the quote

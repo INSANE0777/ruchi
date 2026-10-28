@@ -307,3 +307,31 @@ def test_a_claim_with_no_verbatim_quote_is_not_unsupported() -> None:
     assert verdict.needs_review
     assert not any(f.mode == MODE_NOT_THERE for f in verdict.findings)
     assert verdict.grade != "F"
+
+
+def test_evidence_missing_is_not_assessed_rather_than_unsupported() -> None:
+    """No sentence in the judgment states the claim: that is a gap in the check, not a finding."""
+    scope = ScopeVerdict(
+        claim=CLAIM,
+        support="not_assessed",
+        model_support="full",
+        needs_review=True,
+        evidence_missing=True,
+        review_reason="no sentence in the judgment states the claim, so extent of support was not assessed",
+    )
+    verdict = build_verdict(CITATION, CLAIM, FOUND, pinpoint=GOOD_PINPOINT, scope=scope)
+    assert verdict.support == "not_assessed"
+    assert verdict.needs_review
+    assert "no sentence in the judgment states the claim" in (verdict.review_reason or "")
+    assert not any(f.mode == MODE_NOT_THERE for f in verdict.findings)
+    assert verdict.grade != "F"
+
+
+def test_a_located_quote_in_another_paragraph_is_still_a_wrong_pinpoint() -> None:
+    scope = _scope(quote_match_type="located", matched_paragraph_label="3", paragraph_label="5")
+    verdict = build_verdict(
+        CITATION, CLAIM, FOUND, pinpoint=GOOD_PINPOINT, scope=scope, claimed_pinpoint="5"
+    )
+    finding = next(f for f in verdict.findings if f.mode == MODE_WRONG_PINPOINT)
+    assert "paragraph 3" in finding.detail
+    assert "paragraph 5" in finding.detail

@@ -5,11 +5,13 @@ real, and the paragraph can exist, and the brief can still be wrong: the court m
 only where certain conditions were met, or said "may" where the brief says "must", or confined itself
 to one statute where the brief claims a general rule.
 
-The model reads the candidate paragraphs and answers. Its answer is then **checked, not believed**:
+The model reads the candidate paragraphs and answers whether they support the claim, and how far. It is
+not trusted to produce the evidence: when its quote does not verify, or it gives none, the engine
+locates the sentence itself in the judgment's paragraphs. Its answer is then **checked, not believed**:
 
-  * a claim marked supported must come with a quote that string-matches the stored judgment text
-  * a quote that fails to match downgrades the claim to unsupported and flags it for review
-  * a quote that matches a different paragraph than the model named is recorded as such
+  * a quote that string-matches the stored judgment text is kept, with the paragraph it matched
+  * a quote that does not match is replaced by the best sentence the engine can locate
+  * if no sentence in the judgment carries the claim, the citation asks for review, not for a finding
 
 That check is why a model's fluency cannot turn into a false verdict. It is ordinary Python, and it
 runs whatever model produced the answer.
@@ -17,9 +19,11 @@ runs whatever model produced the answer.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from orderorder.engine.challenge import Challenge, challenge
+from orderorder.engine.locate import locate
 from orderorder.engine.locator import Candidate
 from orderorder.engine.prompts import (
     DECOMPOSE_PROMPT,
@@ -54,6 +58,7 @@ class ScopeVerdict:
     quote_verified: bool = False
     quote_match_type: str = "not_attempted"
     quote_absent: bool = False
+    evidence_missing: bool = False
     char_start: int | None = None
     char_end: int | None = None
     dropped_conditions: list[str] = field(default_factory=list)
@@ -184,6 +189,27 @@ def _verify(
     return None, find_quote(quote, ordered[0].body, ocr_derived=ocr_derived)
 
 
+def _accept(
+    verdict: ScopeVerdict,
+    *,
+    quote: str,
+    match_type: str,
+    paragraph_label: str | None,
+    start: int | None,
+    end: int | None,
+) -> None:
+    """Record a quote found in the text, and whether it is where the model said it was."""
+    verdict.quote = quote
+    verdict.quote_verified = True
+    verdict.quote_match_type = match_type
+    verdict.char_start = start
+    verdict.char_end = end
+    verdict.matched_paragraph_label = paragraph_label
+    named = _label_key(verdict.paragraph_label)
+    if named and _label_key(paragraph_label) != named:
+        verdict.wrong_pinpoint = True
+
+
 def assess_scope(
     claim: str,
     candidates: list[Candidate],
@@ -191,8 +217,14 @@ def assess_scope(
     *,
     ocr_derived: bool = False,
     challenge_model: StructuredModel | None = None,
+    paragraphs: Sequence[tuple[str, str | None, str]] | None = None,
 ) -> ScopeVerdict:
-    """Ask how far the candidate paragraphs support the claim, then verify the answer against the text."""
+    """Ask how far the candidate paragraphs support the claim, then verify the answer against the text.
+
+    `paragraphs` is the judgment's full paragraph list as (paragraph_id, printed_label, body). Supplied,
+    it lets the engine locate the sentence when the model's quote does not verify, instead of recording
+    the claim as unsupported. Without it the old quote-or-nothing behaviour is kept.
+    """
     if model is None:
         return ScopeVerdict(
             claim=claim,
@@ -264,52 +296,94 @@ def assess_scope(
         verdict.quote_match_type = "not_required"
         return verdict
 
-    # Quote-or-nothing, from here down.
-    if not verdict.quote:
-        # No single sentence can be copied word for word -- typically because the brief paraphrases,
-        # so the paragraph supports the proposition without containing it. That is "not checked",
-        # not "checked and found wanting": calling it unsupported reported a correct citation as
-        # broken, which is the false alarm the perturbation study measured at one in three.
-        verdict.support = "not_assessed"
-        verdict.quote_absent = True
-        verdict.needs_review = True
-        verdict.quote_match_type = "absent"
-        verdict.review_reason = (
-            f"the model answered {assessment.support!r} but no single passage could be quoted "
-            "word for word, so extent of support was not assessed"
-        )
-        return verdict
+    # From here down, a claim of support needs evidence. With no paragraphs supplied this is the old
+    # quote-or-nothing path. With them, a quote that does not verify is replaced by the sentence the
+    # engine locates, so a model that cannot copy a sentence no longer turns a correct citation into
+    # an unsupported one.
+    if paragraphs is None:
+        if not verdict.quote:
+            # No single sentence can be copied word for word -- typically because the brief paraphrases,
+            # so the paragraph supports the proposition without containing it. That is "not checked",
+            # not "checked and found wanting": calling it unsupported reported a correct citation as
+            # broken, which is the false alarm the perturbation study measured at one in three.
+            verdict.support = "not_assessed"
+            verdict.quote_absent = True
+            verdict.needs_review = True
+            verdict.quote_match_type = "absent"
+            verdict.review_reason = (
+                f"the model answered {assessment.support!r} but no single passage could be quoted "
+                "word for word, so extent of support was not assessed"
+            )
+            return verdict
 
-    if word_count(verdict.quote) < MIN_QUOTE_WORDS:
-        verdict.support = "none"
-        verdict.needs_review = True
-        verdict.quote_match_type = "too_short"
-        verdict.review_reason = (
-            f"the quote is shorter than {MIN_QUOTE_WORDS} words, which is too short to verify"
-        )
-        return verdict
+        if word_count(verdict.quote) < MIN_QUOTE_WORDS:
+            verdict.support = "none"
+            verdict.needs_review = True
+            verdict.quote_match_type = "too_short"
+            verdict.review_reason = (
+                f"the quote is shorter than {MIN_QUOTE_WORDS} words, which is too short to verify"
+            )
+            return verdict
 
-    candidate, match = _verify(assessment, candidates, ocr_derived=ocr_derived)
-    if candidate is None or match is None or not getattr(match, "found", False):
-        verdict.support = "none"
-        verdict.needs_review = True
-        verdict.quote_verified = False
-        verdict.quote_match_type = "not_found"
-        verdict.review_reason = (
-            "the quote the model gave does not appear in the judgment text, so the claim is "
-            "recorded as unsupported"
-        )
-        return verdict
+        candidate, match = _verify(assessment, candidates, ocr_derived=ocr_derived)
+        if candidate is None or match is None or not getattr(match, "found", False):
+            verdict.support = "none"
+            verdict.needs_review = True
+            verdict.quote_verified = False
+            verdict.quote_match_type = "not_found"
+            verdict.review_reason = (
+                "the quote the model gave does not appear in the judgment text, so the claim is "
+                "recorded as unsupported"
+            )
+            return verdict
 
-    verdict.quote_verified = True
-    verdict.quote_match_type = match.match_type
-    verdict.char_start = match.char_start
-    verdict.char_end = match.char_end
-    verdict.matched_paragraph_label = candidate.printed_label
-    if _label_key(assessment.paragraph_label) and _label_key(candidate.printed_label) != _label_key(
-        assessment.paragraph_label
-    ):
-        verdict.wrong_pinpoint = True
+        _accept(
+            verdict,
+            quote=verdict.quote,
+            match_type=match.match_type,
+            paragraph_label=candidate.printed_label,
+            start=match.char_start,
+            end=match.char_end,
+        )
+    else:
+        candidate = None
+        match = None
+        if verdict.quote and word_count(verdict.quote) >= MIN_QUOTE_WORDS:
+            candidate, match = _verify(assessment, candidates, ocr_derived=ocr_derived)
+
+        if candidate is not None and match is not None and getattr(match, "found", False):
+            _accept(
+                verdict,
+                quote=verdict.quote or "",
+                match_type=match.match_type,
+                paragraph_label=candidate.printed_label,
+                start=match.char_start,
+                end=match.char_end,
+            )
+        else:
+            evidence = locate(verdict.claim, paragraphs)
+            if evidence is None:
+                # The model's answer is not believed, and the engine's failure to find a sentence is
+                # not a finding against the citation: nothing has shown the judgment does not state
+                # the claim, so this asks for review rather than raising mode 4.
+                verdict.support = "not_assessed"
+                verdict.quote = None
+                verdict.quote_verified = False
+                verdict.quote_match_type = "not_located"
+                verdict.evidence_missing = True
+                verdict.needs_review = True
+                verdict.review_reason = (
+                    "no sentence in the judgment states the claim, so extent of support was not assessed"
+                )
+                return verdict
+            _accept(
+                verdict,
+                quote=evidence.sentence,
+                match_type="located",
+                paragraph_label=evidence.paragraph_label,
+                start=evidence.start,
+                end=evidence.end,
+            )
 
     # `is not None`, not a truth test. 0.0 is the least confident answer there is and the falsy
     # check let it through as though it were the most confident: a run against Gemini returned

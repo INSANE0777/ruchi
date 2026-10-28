@@ -117,7 +117,21 @@ def build_verify_graph(
     def scope_node(state: VerifyState) -> dict:
         # Called even with no candidates: assess_scope reports that as unassessed rather than
         # unsupported, which is the distinction the verdict depends on.
-        return {"scope": assess_scope(state["proposition"], state.get("candidates") or [], model)}
+        # The headnote is the publisher's summary, not the court's words, so it is not evidence for a
+        # claim. `engine.search.build_index` excludes it for the same reason.
+        paragraphs = [
+            (str(paragraph.seq), paragraph.printed_label, paragraph.body)
+            for paragraph in state.get("paragraphs") or []
+            if paragraph.opinion_kind != "headnote"
+        ]
+        return {
+            "scope": assess_scope(
+                state["proposition"],
+                state.get("candidates") or [],
+                model,
+                paragraphs=paragraphs,
+            )
+        }
 
     def attribute_node(state: VerifyState) -> dict:
         """Whose words are they, and did they carry the decision?

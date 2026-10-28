@@ -1565,7 +1565,16 @@ def _check_authority(session, authority, proposition: str, model):
     paragraphs = load_paragraphs(session, authority.judgment_id)
     label = authority.paragraph_label
     location = locate_in(paragraphs, proposition, claimed_pinpoint=label, top_k=6)
-    scope = assess_scope(proposition, location.candidates, model)
+    scope = assess_scope(
+        proposition,
+        location.candidates,
+        model,
+        paragraphs=[
+            (str(paragraph.seq), paragraph.printed_label, paragraph.body)
+            for paragraph in paragraphs
+            if paragraph.opinion_kind != "headnote"
+        ],
+    )
     return build_verdict(
         authority.citation or authority.canonical_key,
         proposition,

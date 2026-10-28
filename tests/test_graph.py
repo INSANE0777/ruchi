@@ -108,7 +108,11 @@ def test_a_bad_pinpoint_is_caught(corpus) -> None:
 
 
 def test_a_fabricated_quote_is_not_believed(corpus) -> None:
-    """The model claims full support with a sentence that is not in the judgment."""
+    """The model claims full support with a sentence that is not in the judgment.
+
+    With the judgment's paragraphs supplied the engine looks for the evidence itself. This claim is
+    not in it, so the answer is "not assessed" rather than an invented mode 4 finding.
+    """
     fabricated = ScopeAssessment(
         paragraph_label="3",
         quote="A misrepresentation always renders the contract void from the beginning",
@@ -117,9 +121,12 @@ def test_a_fabricated_quote_is_not_believed(corpus) -> None:
     )
     text = "A misrepresentation renders a contract void, as held in [2019] 9 S.C.R. 593."
     verdicts = verify_text(corpus, text, StubModel(fabricated))
-    assert verdicts[0].support == "none"
-    assert not verdicts[0].quote_verified
-    assert verdicts[0].grade == "F"
+    verdict = verdicts[0]
+    assert verdict.support == "not_assessed"
+    assert not verdict.quote_verified
+    assert verdict.scope is not None and verdict.scope.evidence_missing
+    assert not any(f.mode == 4 for f in verdict.findings)
+    assert verdict.grade != "F"
 
 
 def test_several_citations_in_one_passage(corpus) -> None:

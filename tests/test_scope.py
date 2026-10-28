@@ -25,6 +25,13 @@ CANDIDATES = [
 
 CLAIM = "A misrepresentation vitiates consent."
 
+LONG_CLAIM = "A misrepresentation of a material fact vitiates the consent of the contracting party."
+JUDGMENT = (
+    "A misrepresentation of a material fact vitiates the consent of the contracting party. The burden "
+    "of proving it lies upon the party alleging it."
+)
+PARAGRAPHS = [("3", "3", JUDGMENT)]
+
 
 class StubModel:
     """Returns a prepared answer and records the prompt it was given."""
@@ -188,6 +195,83 @@ def test_contradicted_is_preserved() -> None:
     verdict = assess_scope(CLAIM, CANDIDATES, StubModel(_assessment(support="contradicted", quote=None)))
     assert verdict.support == "contradicted"
     assert not verdict.is_supported
+
+
+# --- the engine locates the sentence ------------------------------------------
+
+
+def _fabricated(**kwargs) -> ScopeAssessment:
+    base = {
+        "paragraph_label": "3",
+        "quote": "A misrepresentation always renders the contract void from the very beginning",
+        "support": "full",
+        "dropped_conditions": [],
+        "gap": None,
+        "narrowed_proposition": None,
+        "confidence": 0.9,
+    }
+    base.update(kwargs)
+    return ScopeAssessment(**base)
+
+
+def test_an_invented_quote_is_replaced_by_the_located_sentence() -> None:
+    """The model cannot manufacture evidence: the engine finds the sentence in the judgment."""
+    verdict = assess_scope(
+        LONG_CLAIM, CANDIDATES, StubModel(_fabricated()), paragraphs=PARAGRAPHS
+    )
+    assert verdict.quote_match_type == "located"
+    assert verdict.quote_verified
+    assert verdict.quote == (
+        "A misrepresentation of a material fact vitiates the consent of the contracting party."
+    )
+    assert verdict.matched_paragraph_label == "3"
+    assert verdict.support == "full"
+    assert not verdict.needs_review
+
+
+def test_an_invented_quote_without_paragraphs_keeps_todays_behaviour() -> None:
+    verdict = assess_scope(LONG_CLAIM, CANDIDATES, StubModel(_fabricated()))
+    assert verdict.support == "none"
+    assert not verdict.quote_verified
+    assert verdict.quote_match_type == "not_found"
+
+
+def test_a_missing_quote_is_located_rather_than_called_unsupported() -> None:
+    verdict = assess_scope(
+        LONG_CLAIM,
+        CANDIDATES,
+        StubModel(_assessment(quote=None, support="partial")),
+        paragraphs=PARAGRAPHS,
+    )
+    assert verdict.quote_match_type == "located"
+    assert verdict.quote_verified
+    assert verdict.support == "partial"
+
+
+def test_located_evidence_in_another_paragraph_is_a_wrong_pinpoint() -> None:
+    verdict = assess_scope(
+        LONG_CLAIM,
+        CANDIDATES,
+        StubModel(_fabricated(paragraph_label="5")),
+        paragraphs=PARAGRAPHS,
+    )
+    assert verdict.quote_match_type == "located"
+    assert verdict.wrong_pinpoint
+    assert verdict.matched_paragraph_label == "3"
+
+
+def test_no_evidence_anywhere_is_not_assessed_and_not_a_finding() -> None:
+    verdict = assess_scope(
+        LONG_CLAIM,
+        CANDIDATES,
+        StubModel(_fabricated()),
+        paragraphs=[("5", "5", OTHER)],
+    )
+    assert verdict.support == "not_assessed"
+    assert verdict.evidence_missing
+    assert verdict.needs_review
+    assert not verdict.quote_verified
+    assert "no sentence in the judgment states the claim" in verdict.review_reason
 
 
 # --- degraded and empty conditions -------------------------------------------

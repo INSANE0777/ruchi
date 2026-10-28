@@ -295,7 +295,11 @@ def build_verdict(
     if scope is not None:
         # "Could not check" is not "checked and found wanting". Reporting the first as the second
         # would be the same overclaiming this product exists to catch, so it only asks for review.
-        if scope.model_support in {"not_assessed", "error", "malformed"} or scope.quote_absent:
+        if (
+            scope.model_support in {"not_assessed", "error", "malformed"}
+            or scope.quote_absent
+            or scope.evidence_missing
+        ):
             verdict.support = "not_assessed"
             verdict.ask_review(scope.review_reason)
             return verdict

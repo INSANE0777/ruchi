@@ -176,7 +176,15 @@ def check_authority(
         judgment_title=authority.title,
         pinpoint=location.pinpoint,
         scope=assess_scope(
-            proposition, location.candidates, model, challenge_model=challenge_model
+            proposition,
+            location.candidates,
+            model,
+            challenge_model=challenge_model,
+            paragraphs=[
+                (str(paragraph.seq), paragraph.printed_label, paragraph.body)
+                for paragraph in paragraphs
+                if paragraph.opinion_kind != "headnote"
+            ],
         ),
         voice=authority.voice,
         treatment=authority.treatment,
