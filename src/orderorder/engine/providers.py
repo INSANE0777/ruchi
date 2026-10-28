@@ -233,8 +233,12 @@ def available_specs() -> list[ProviderSpec]:
 # How long one model call may take before it is abandoned. Generous, because a long paragraph and
 # a schema to fill is real work, and a routed gateway adds a hop; but finite, because the engine
 # has an honest answer for a check it could not run and none for one that never returned.
-REQUEST_TIMEOUT_SECONDS = 90.0
-MAX_RETRIES = 1
+REQUEST_TIMEOUT_SECONDS = 120.0
+# A routed provider answers 429 under load and expects the caller to back off with jitter; the
+# SDK does that itself when allowed more than one attempt. One retry turned a burst of 429s into a
+# batch where a tenth of the items were recorded as "not checked" -- the same silent degradation
+# this engine exists to avoid, arriving through the transport instead of the model.
+MAX_RETRIES = 5
 
 
 def _build_one(spec: ProviderSpec, schema: type[BaseModel], **kwargs: Any):
