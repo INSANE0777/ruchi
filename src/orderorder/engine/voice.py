@@ -47,7 +47,15 @@ COUNSEL_CUES = re.compile(
         learned\s+(?:senior\s+)?(?:counsel|advocate|ASG|Additional\s+Solicitor\s+General|
             Solicitor\s+General|Attorney\s+General|Government\s+Advocate|Amicus\s+Curiae)
       | (?:it\s+(?:was|is)\s+(?:strenuously\s+|vehemently\s+|further\s+)?
-            (?:contended|submitted|urged|argued|canvassed|pleaded))
+            (?:contended|submitted|urged|argued|canvassed|pleaded|stated))
+      # The prosecution's case is recited in these forms before the court answers it. "It was
+      # stated that ..." is the one 2015 INSC 1031 uses, and the recap of a prosecution case is
+      # the State's version of events rather than a finding.
+      | (?:the\s+prosecution\s+case)
+      | (?:the\s+case\s+of\s+the\s+prosecution)
+      | (?:the\s+complainant['’]s\s+case)
+      | (?:as\s+per\s+the\s+prosecution)
+      | (?:according\s+to\s+the\s+prosecution)
       | (?:the\s+(?:appellant|respondent|petitioner|plaintiff|defendant|State)s?\s+
             (?:has|have|had)?\s*(?:contended|submitted|urged|argued|would\s+contend|contends|submits))
       | (?:on\s+behalf\s+of\s+the\s+(?:appellant|respondent|petitioner|plaintiff|defendant))

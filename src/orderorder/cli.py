@@ -105,7 +105,7 @@ from orderorder.ingest import pdf as pdf_mod
 from orderorder.ingest import roles as roles_mod
 from orderorder.ingest.brief import read_brief
 from orderorder.ingest.metadata import import_parquet
-from orderorder.ingest.store import load_paragraphs, store_extracted
+from orderorder.ingest.store import load_paragraphs, recompute_ocr_flags, store_extracted
 from orderorder.resolver import resolve as resolve_citation
 
 app = typer.Typer(help="Citation-integrity engine for Indian case law.", no_args_is_help=True)
@@ -335,14 +335,29 @@ def ingest_bulk_text(
     workers: int = typer.Option(bulk.DEFAULT_WORKERS, help="Concurrent PDF fetches."),
     version_key: str = typer.Option("scr_pdf", help="Name for this text version."),
     retry: bool = typer.Option(False, help="Retry only the judgments in the last failures file."),
+    recompute_ocr: bool = typer.Option(
+        False,
+        "--recompute-ocr",
+        help="Only re-derive ocr_derived from stored text; fetch and segment nothing.",
+    ),
 ) -> None:
     """Fetch and store text for every judgment that does not have it yet.
 
     Resumable: judgments already holding this text version are skipped, and PDFs already on disk are
     not downloaded again, so a run that dies part-way carries on where it stopped.
+
+    --recompute-ocr repairs the flags of versions stored before the flag was derived from the text
+    rather than asserted, without re-reading a single PDF.
     """
     settings = get_settings()
     init_db()
+
+    if recompute_ocr:
+        with get_session() as session:
+            repaired = recompute_ocr_flags(session)
+        console.print(f"[green]recomputed[/green] {repaired}")
+        return
+
     failures_path = settings.corpus_dir / "text_ingest_failures.tsv"
 
     with get_session() as session:

@@ -8,6 +8,8 @@ against the text rather than against a model's opinion.
 
 from __future__ import annotations
 
+import pytest
+
 from orderorder.engine.locator import Candidate
 from orderorder.engine.schemas import VoiceAssessment
 from orderorder.engine.voice import attribute_voice, relied_on
@@ -264,3 +266,54 @@ def test_a_constitution_bench_quoted_by_a_later_court() -> None:
         "basic structure of the Constitution cannot be destroyed by an amendment."
     )
     assert attribute_voice(_candidate(body)).voice == "quoted_precedent"
+
+
+RECITATIONS = [
+    "It was stated that the land was acquired in 1987 without a notification.",
+    "It was submitted that the burden lay on the defendant throughout the trial.",
+    "It was contended that the notice was never served on the appellant.",
+    "It was argued that the contract had come to an end in 2004.",
+    "It was urged that the sentence was disproportionate to the offence.",
+    "The prosecution case rested on the testimony of a single witness.",
+    "The case of the prosecution was that the accused had left the house at dusk.",
+    "The complainant's case was that the money had been paid in cash.",
+    "As per the prosecution, the weapon was recovered from the drain.",
+    "According to the prosecution, the accused fled to Nepal the same night.",
+    "Learned counsel submitted that the decree was a nullity.",
+    "Learned counsel contended that the sale deed was forged.",
+]
+
+
+@pytest.mark.parametrize("body", RECITATIONS)
+def test_recitation_forms_attribute_the_sentence_to_counsel(body: str) -> None:
+    """The forms Indian judgments use to recite a case, none of which carries court language."""
+    verdict = attribute_voice(_candidate(body))
+    assert verdict.voice == "counsel_argument"
+    assert verdict.is_problem
+    assert verdict.cue
+
+
+def test_a_recitation_cue_in_the_claim_sentence_governs_the_claim() -> None:
+    """2015 INSC 1031: the claim sits inside "It was stated that", and the counsel cue comes later.
+
+    The search is scoped to the text before the verified quote, so the later cue is not evidence
+    about this sentence. The recitation cue in the sentence itself has to carry it.
+    """
+    body = (
+        "It was stated that the land was acquired in 1987. Learned counsel for the appellants "
+        "submitted that the compensation was inadequate."
+    )
+    quote_start = body.index("the land was acquired")
+    verdict = attribute_voice(_candidate(body), quote_start=quote_start)
+    assert verdict.voice == "counsel_argument"
+    assert verdict.cue and "stated" in verdict.cue.lower()
+
+
+def test_court_language_after_a_recitation_cue_stays_the_courts() -> None:
+    body = (
+        "It was stated that the land was acquired in 1987 without a notification. We hold that the "
+        "acquisition was nevertheless valid."
+    )
+    verdict = attribute_voice(_candidate(body))
+    assert verdict.voice == "court_majority"
+    assert verdict.is_the_court

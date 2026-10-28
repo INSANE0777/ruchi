@@ -7,7 +7,13 @@ from sqlalchemy import select
 from orderorder.db.models import Judgment, JudgmentTextVersion, Opinion, Paragraph
 from orderorder.engine.locator import locate
 from orderorder.ingest.pdf import ExtractedJudgment
-from orderorder.ingest.store import load_paragraphs, store_extracted, text_sha256
+from orderorder.ingest.store import (
+    load_paragraphs,
+    looks_ocr_derived,
+    recompute_ocr_flags,
+    store_extracted,
+    text_sha256,
+)
 
 JUDGMENT_TEXT = """The Judgment of the Court was delivered by
 M. R. SHAH , J.
@@ -181,3 +187,52 @@ def test_bench_strength_is_not_reduced_by_a_partial_coram(session) -> None:
 
     assert not result.bench_corrected
     assert judgment.bench_strength == 5
+
+
+def test_clean_text_is_not_ocr_derived() -> None:
+    text = (
+        "The appeal is dismissed. The High Court held that the notice under Section 106 was "
+        "mandatory, and the decree of the trial court is restored."
+    )
+    assert not looks_ocr_derived(text)
+
+
+def test_ocr_confusions_make_text_ocr_derived() -> None:
+    text = (
+        "The Muni\ufeffcipal Corporation denied the charge. It liave no record of the \ufffd payment, "
+        "and liad the file been produced the error would have shown. The contro\ufffeversy "
+        "concerned a licence."
+    )
+    assert looks_ocr_derived(text)
+
+
+def test_empty_text_is_not_ocr_derived() -> None:
+    assert not looks_ocr_derived("")
+
+
+def test_storing_scanned_text_sets_the_flag(session) -> None:
+    judgment = _judgment(session)
+    text = JUDGMENT_TEXT + "\n\n5. The Muni\ufeffcipal record shows liave and liad.\n"
+    store_extracted(session, judgment, _extracted(judgment_text=text))
+    session.commit()
+
+    assert session.scalars(select(JudgmentTextVersion)).one().ocr_derived
+
+
+def test_recompute_repairs_the_flag_without_touching_the_text(session) -> None:
+    """Versions written before the flag was derived carry False whatever their text looks like."""
+    judgment = _judgment(session)
+    text = JUDGMENT_TEXT + "\n\n5. The Muni\ufeffcipal record shows liave and liad.\n"
+    store_extracted(session, judgment, _extracted(judgment_text=text))
+    session.commit()
+    version = session.scalars(select(JudgmentTextVersion)).one()
+    version.ocr_derived = False
+    session.commit()
+    bodies = [p.body for p in session.scalars(select(Paragraph).order_by(Paragraph.seq)).all()]
+
+    result = recompute_ocr_flags(session)
+
+    assert result.scanned == 1
+    assert result.ocr_derived == 1
+    assert version.ocr_derived
+    assert [p.body for p in session.scalars(select(Paragraph).order_by(Paragraph.seq)).all()] == bodies
