@@ -1,0 +1,30 @@
+1004 arm results
+
+paraphrase_clean                 n=168
+  pass 113 · wrong flag 53 · caught 0 · not caught 0 · abstain 2 · error 0
+  false alarms 32% [25%-39%]  n=166
+
+paraphrase_wrong_judgment        n=168
+  pass 0 · wrong flag 0 · caught 131 · not caught 29 · abstain 8 · error 0
+  decided catch 82% [75%-87%]  n=160
+  all-in catch 78%  n=168
+
+paraphrase_wrong_paragraph       n=155
+  pass 0 · wrong flag 0 · caught 124 · not caught 12 · abstain 19 · error 0
+  decided catch 91% [85%-95%]  n=136
+  all-in catch 80%  n=155
+
+verbatim_clean                   n=176
+  pass 139 · wrong flag 35 · caught 0 · not caught 0 · abstain 2 · error 0
+  false alarms 20% [15%-27%]  n=174
+
+verbatim_wrong_judgment          n=176
+  pass 0 · wrong flag 0 · caught 137 · not caught 28 · abstain 11 · error 0
+  decided catch 83% [77%-88%]  n=165
+  all-in catch 78%  n=176
+
+verbatim_wrong_paragraph         n=161
+  pass 0 · wrong flag 0 · caught 136 · not caught 6 · abstain 19 · error 0
+  decided catch 96% [91%-98%]  n=142
+  all-in catch 84%  n=161
+
