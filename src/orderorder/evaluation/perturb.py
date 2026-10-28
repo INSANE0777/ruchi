@@ -410,6 +410,13 @@ Rules:
 - Keep the same legal proposition and the same qualifiers.
 - Do not copy a run of eight or more consecutive words from it.
 - Do not name the case or any party.
+- Restate only what this one sentence says: same subject, same predicate, same conditions and
+  exceptions.
+- Add nothing: no new facts, no other jurisdictions, no comparisons with other systems or
+  countries, no legal characterisation the sentence does not itself use.
+- Do not generalise: if the sentence is about this case, the restatement is about this case.
+- Preserve every number, sum of money, statutory section, time period and party role exactly.
+- Stay within 40% of the source length in either direction.
 - Return one sentence, between 40 and 400 characters.
 
 Sentence:
@@ -445,6 +452,61 @@ def _names_judgment(text: str) -> bool:
     return len(citations) >= 2 or (len(citations) == 1 and VERSUS.search(text) is not None)
 
 
+# The jurisdictions a restatement reaches for when it drifts into comparative law.
+FOREIGN_JURISDICTIONS = (
+    "United States",
+    "USA",
+    "U.S.",
+    "America",
+    "Australia",
+    "United Kingdom",
+    "UK",
+    "England",
+    "Canada",
+    "Singapore",
+    "South Africa",
+    "New Zealand",
+)
+FOREIGN = re.compile(
+    "|".join(
+        rf"\b{re.escape(name)}\b" if name[-1].isalnum() else rf"\b{re.escape(name)}"
+        for name in FOREIGN_JURISDICTIONS
+    ),
+    re.IGNORECASE,
+)
+CAPITALISED = re.compile(r"\b[A-Z][A-Za-z']{2,}\b")
+DIGITS = re.compile(r"\d+")
+
+
+def _foreign_jurisdiction(text: str, source: str) -> str | None:
+    """A jurisdiction the restatement names and the source does not."""
+    used = {match.group(0).lower() for match in FOREIGN.finditer(source)}
+    for match in FOREIGN.finditer(text):
+        if match.group(0).lower() not in used:
+            return match.group(0)
+    return None
+
+
+def _added_entity(text: str, source: str) -> str | None:
+    """A capitalised word the source never uses, ignoring the sentence's first word."""
+    used = {word.lower() for word in WORD.findall(source)}
+    for match in CAPITALISED.finditer(text):
+        if WORD.search(text[: match.start()]) is None:
+            continue
+        if match.group(0).lower() not in used:
+            return match.group(0)
+    return None
+
+
+def _numbers(text: str) -> Counter[str]:
+    """Every run of digits in the text, counted, so a sum or a section cannot change."""
+    return Counter(DIGITS.findall(text))
+
+
+def _digit_text(text: str) -> str:
+    return " ".join(DIGITS.findall(text)) or "none"
+
+
 def make_paraphrases(
     items: list[BaseItem],
     model,
@@ -474,6 +536,15 @@ def make_paraphrases(
                 reason, detail = "overlap", f"{shared} shared words with the {source}"
             elif _names_judgment(text):
                 reason, detail = "multi_citation", text[:80]
+            # A foreign jurisdiction is itself an added entity, so it has to be named first.
+            elif (foreign := _foreign_jurisdiction(text, item.claim)) is not None:
+                reason, detail = "foreign_jurisdiction", foreign
+            elif (added := _added_entity(text, item.claim)) is not None:
+                reason, detail = "added_entity", added
+            elif _numbers(text) != _numbers(item.claim):
+                reason, detail = "numbers", f"{_digit_text(text)} vs {_digit_text(item.claim)}"
+            elif not (0.6 <= len(text) / len(item.claim) <= 1.4):
+                reason, detail = "length_ratio", f"{len(text) / len(item.claim):.2f}x source"
             else:
                 out.append(Paraphrase(item_id=item.item_id, text=text, longest_shared_run=shared))
                 reason = ""

@@ -25,6 +25,7 @@ from orderorder.db.models import (
 from orderorder.engine.search import build_index
 from orderorder.evaluation.perturb import (
     ArmItem,
+    BaseItem,
     Paraphrase,
     ParaphraseOut,
     _edge_order,
@@ -499,7 +500,12 @@ def _items(session):
 def test_a_paraphrase_without_the_run_is_accepted(corpus) -> None:
     session, _, _ = corpus
     items = _items(session)
-    text = "A consent obtained by deceit is voidable only when the deceit caused the agreement."
+    # Restating the whole proposition: the old one-clause text was 40% of the source and is now
+    # correctly rejected by the length guard.
+    text = (
+        "A consent obtained by deceit is voidable only when the deceit caused the agreement, and "
+        "the party alleging that the inducement must prove it, as the trial court found."
+    )
     paraphrases = make_paraphrases(items, _Stub(text))
     assert len(paraphrases) == 1
     assert paraphrases[0].text == text
@@ -555,6 +561,93 @@ def test_a_model_that_raises_is_retried_then_rejected(corpus) -> None:
     paraphrases = make_paraphrases(items, _Stub(RuntimeError("boom"), RuntimeError("boom")), reject_log=reject)
     assert paraphrases == []
     assert reject and reject[0]["reason"] == "error"
+
+
+# The guards compare against one source sentence, so these tests build an item directly.
+GUARD_SOURCE = (
+    "We may therefore revisit the practice of awarding compensation under conventional heads: "
+    "loss of consortium to the spouse, loss of love, care and guidance to children and funeral "
+    "expenses."
+)
+
+
+def _base(claim: str) -> BaseItem:
+    return BaseItem(
+        item_id="guard",
+        citing_key="INSC:2019:1",
+        citing_paragraph_id="p",
+        cited_key="INSC:2015:1",
+        cited_judgment_id="judgment",
+        cited_paragraph_id="paragraph",
+        cited_label=None,
+        citation_raw="2015 INSC 1",
+        claim=claim,
+        quote="",
+        quote_start=0,
+        quote_end=0,
+        quote_words=0,
+        decade=2010,
+        bench_strength=2,
+        cited_paragraph_count=1,
+    )
+
+
+def _rejection(claim: str, text: str) -> dict:
+    reject: list[dict] = []
+    paraphrases = make_paraphrases([_base(claim)], _Stub(text, text), reject_log=reject)
+    assert paraphrases == []
+    assert len(reject) == 1
+    return reject[0]
+
+
+def test_a_paraphrase_that_adds_an_entity_is_rejected() -> None:
+    text = (
+        "The court may reconsider how compensation is awarded under conventional heads, including "
+        "loss of consortium and loss of love and care, as the Karnataka High Court held."
+    )
+    rejection = _rejection(GUARD_SOURCE, text)
+    assert rejection["reason"] == "added_entity"
+    assert rejection["detail"] == "Karnataka"
+
+
+def test_a_paraphrase_that_names_a_foreign_jurisdiction_is_rejected() -> None:
+    text = (
+        "The court may reconsider how compensation is awarded under conventional heads, including "
+        "loss of consortium and loss of love and care, as courts in Australia have held."
+    )
+    rejection = _rejection(GUARD_SOURCE, text)
+    assert rejection["reason"] == "foreign_jurisdiction"
+    assert rejection["detail"] == "Australia"
+
+
+def test_a_paraphrase_that_changes_a_number_is_rejected() -> None:
+    text = (
+        "The court may reconsider how compensation is awarded under conventional heads under "
+        "section 34, including loss of consortium and loss of love and care."
+    )
+    rejection = _rejection(GUARD_SOURCE, text)
+    assert rejection["reason"] == "numbers"
+    assert rejection["detail"] == "34 vs none"
+
+
+def test_a_paraphrase_far_shorter_than_the_source_is_rejected() -> None:
+    text = "The court may reconsider how compensation is awarded under conventional heads."
+    rejection = _rejection(GUARD_SOURCE, text)
+    assert rejection["reason"] == "length_ratio"
+    assert "0.41x source" in rejection["detail"]
+
+
+def test_a_faithful_restatement_keeps_its_numbers_and_parties() -> None:
+    claim = (
+        "The appellant shall deposit Rs 25,000 with the Registry within four weeks from the date "
+        "of this order."
+    )
+    text = (
+        "The appellant must deposit Rs 25,000 in the Registry within four weeks of this order's "
+        "date."
+    )
+    paraphrases = make_paraphrases([_base(claim)], _Stub(text))
+    assert [p.text for p in paraphrases] == [text]
 
 
 def test_the_longest_shared_run_counts_words() -> None:
