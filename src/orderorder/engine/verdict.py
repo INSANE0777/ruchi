@@ -293,6 +293,37 @@ def build_verdict(
 
     # Scope.
     if scope is not None:
+        # Where the engine located the claim's evidence, against where the *brief* said to look. A
+        # finding needs that evidence: on a paraphrased claim the model's quote cannot be verified,
+        # and marking the citation down on the model's word alone reported correct citations as
+        # wrong. Without the judgment's paragraphs a verified quote is the only evidence there is.
+        located = scope.located_label or (
+            scope.matched_paragraph_label if scope.quote_verified else None
+        )
+        if scope.pinpoint_unchecked:
+            verdict.ask_review(
+                "the pinpoint could not be checked because no passage in the judgment could be "
+                "matched to the claim"
+                + (f", so paragraph {claimed_pinpoint} is unconfirmed" if claimed_pinpoint else "")
+            )
+        elif claimed_pinpoint and located and not pinpoint_covers(claimed_pinpoint, located):
+            verdict.findings.append(
+                Finding(
+                    MODE_WRONG_PINPOINT,
+                    "quote is in a different paragraph",
+                    f"the supporting text is in paragraph {located}, "
+                    f"but the brief cites paragraph {claimed_pinpoint}",
+                )
+            )
+            verdict.grade = _drop(verdict.grade)
+        elif scope.wrong_pinpoint:
+            # The model named one paragraph and the quote verified in another: the model disagreeing
+            # with itself is a reason to look, not a finding against the citation.
+            verdict.ask_review(
+                f"the passage was read as paragraph {scope.paragraph_label} but the quote verified "
+                f"in paragraph {scope.matched_paragraph_label}"
+            )
+
         # "Could not check" is not "checked and found wanting". Reporting the first as the second
         # would be the same overclaiming this product exists to catch, so it only asks for review.
         if (
@@ -324,29 +355,6 @@ def build_verdict(
             if truncation is None:
                 verdict.findings.append(Finding(MODE_OVERSTATEMENT, "overstated", detail))
             verdict.grade = _drop(verdict.grade, 2)
-
-        # Where the verified quote turned out to be, against where the *brief* said to look. The
-        # comparison has to be with the brief's own pinpoint: `scope.wrong_pinpoint` records that the
-        # model named one paragraph and the quote verified in another, which is the model disagreeing
-        # with itself and a reason to have someone look, not a finding against the citation. Comparing
-        # the two model answers as strings also reported "paragraph 18" against "para 18 and para 19"
-        # as a mismatch, which is a citation being marked down for being more precise than the brief.
-        if scope.quote_verified and scope.matched_paragraph_label:
-            if claimed_pinpoint and not pinpoint_covers(claimed_pinpoint, scope.matched_paragraph_label):
-                verdict.findings.append(
-                    Finding(
-                        MODE_WRONG_PINPOINT,
-                        "quote is in a different paragraph",
-                        f"the supporting text is in paragraph {scope.matched_paragraph_label}, "
-                        f"but the brief cites paragraph {claimed_pinpoint}",
-                    )
-                )
-                verdict.grade = _drop(verdict.grade)
-            elif scope.wrong_pinpoint:
-                verdict.ask_review(
-                    f"the passage was read as paragraph {scope.paragraph_label} but the quote verified "
-                    f"in paragraph {scope.matched_paragraph_label}"
-                )
 
         if scope.needs_review:
             verdict.ask_review(scope.review_reason)

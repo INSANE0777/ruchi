@@ -260,6 +260,36 @@ def test_located_evidence_in_another_paragraph_is_a_wrong_pinpoint() -> None:
     assert verdict.matched_paragraph_label == "3"
 
 
+def test_a_claimed_pinpoint_matching_the_located_paragraph_is_recorded() -> None:
+    verdict = assess_scope(
+        LONG_CLAIM,
+        CANDIDATES,
+        StubModel(_fabricated()),
+        paragraphs=PARAGRAPHS,
+        claimed_pinpoint="3",
+    )
+    assert verdict.located_label == "3"
+    assert not verdict.pinpoint_unchecked
+
+
+def test_a_claim_that_cannot_be_located_leaves_the_pinpoint_unchecked() -> None:
+    verdict = assess_scope(
+        LONG_CLAIM,
+        CANDIDATES,
+        StubModel(_fabricated()),
+        paragraphs=[("5", "5", OTHER)],
+        claimed_pinpoint="5",
+    )
+    assert verdict.located_label is None
+    assert verdict.pinpoint_unchecked
+
+
+def test_without_paragraphs_the_pinpoint_is_not_marked_unchecked() -> None:
+    verdict = assess_scope(LONG_CLAIM, CANDIDATES, StubModel(_fabricated()), claimed_pinpoint="3")
+    assert verdict.located_label is None
+    assert not verdict.pinpoint_unchecked
+
+
 def test_no_evidence_anywhere_is_not_assessed_and_not_a_finding() -> None:
     verdict = assess_scope(
         LONG_CLAIM,

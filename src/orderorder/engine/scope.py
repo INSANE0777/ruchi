@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 from orderorder.engine.challenge import Challenge, challenge
 from orderorder.engine.locate import locate
-from orderorder.engine.locator import Candidate
+from orderorder.engine.locator import Candidate, pinpoint_covers
 from orderorder.engine.prompts import (
     DECOMPOSE_PROMPT,
     DECOMPOSE_VERSION,
@@ -54,6 +54,12 @@ class ScopeVerdict:
     model_support: str  # what the model answered before checking
     paragraph_label: str | None = None
     matched_paragraph_label: str | None = None
+    # The paragraph the engine itself placed the claim's evidence in, when the brief claimed a
+    # pinpoint. A wrong-pinpoint finding rests on this rather than on where the model said its quote
+    # was: on a paraphrased claim the quote cannot be verified, and the model's answer is a coin flip
+    # between the cited paragraph and the true one.
+    located_label: str | None = None
+    pinpoint_unchecked: bool = False
     quote: str | None = None
     quote_verified: bool = False
     quote_match_type: str = "not_attempted"
@@ -218,12 +224,18 @@ def assess_scope(
     ocr_derived: bool = False,
     challenge_model: StructuredModel | None = None,
     paragraphs: Sequence[tuple[str, str | None, str]] | None = None,
+    claimed_pinpoint: str | None = None,
 ) -> ScopeVerdict:
     """Ask how far the candidate paragraphs support the claim, then verify the answer against the text.
 
     `paragraphs` is the judgment's full paragraph list as (paragraph_id, printed_label, body). Supplied,
     it lets the engine locate the sentence when the model's quote does not verify, instead of recording
     the claim as unsupported. Without it the old quote-or-nothing behaviour is kept.
+
+    `claimed_pinpoint` is the paragraph the brief cited. Supplied with `paragraphs`, the engine records
+    the paragraph it locates the claim's evidence in (`located_label`), and whether that lookup found
+    anything at all (`pinpoint_unchecked`), so the verdict can require located evidence before raising
+    a wrong-pinpoint finding.
     """
     if model is None:
         return ScopeVerdict(
@@ -351,7 +363,9 @@ def assess_scope(
         if verdict.quote and word_count(verdict.quote) >= MIN_QUOTE_WORDS:
             candidate, match = _verify(assessment, candidates, ocr_derived=ocr_derived)
 
-        if candidate is not None and match is not None and getattr(match, "found", False):
+        verified = candidate is not None and match is not None and getattr(match, "found", False)
+        evidence = None
+        if verified:
             _accept(
                 verdict,
                 quote=verdict.quote or "",
@@ -372,6 +386,7 @@ def assess_scope(
                 verdict.quote_match_type = "not_located"
                 verdict.evidence_missing = True
                 verdict.needs_review = True
+                verdict.pinpoint_unchecked = bool(claimed_pinpoint)
                 verdict.review_reason = (
                     "no sentence in the judgment states the claim, so extent of support was not assessed"
                 )
@@ -384,6 +399,22 @@ def assess_scope(
                 start=evidence.start,
                 end=evidence.end,
             )
+
+        # A wrong-pinpoint finding rests on evidence the engine placed, never on where the model
+        # said its quote was: on a paraphrased claim that is a coin flip between the cited paragraph
+        # and the true one. A quote that verifies at the brief's own pinpoint corroborates it;
+        # otherwise the claim itself has to be located, and failure to find it is recorded as an
+        # unchecked pinpoint rather than as a finding.
+        if claimed_pinpoint:
+            if verified and pinpoint_covers(claimed_pinpoint, candidate.printed_label):
+                verdict.located_label = candidate.printed_label
+            else:
+                if evidence is None:
+                    evidence = locate(verdict.claim, paragraphs)
+                if evidence is None:
+                    verdict.pinpoint_unchecked = True
+                else:
+                    verdict.located_label = evidence.paragraph_label
 
     # `is not None`, not a truth test. 0.0 is the least confident answer there is and the falsy
     # check let it through as though it were the most confident: a run against Gemini returned

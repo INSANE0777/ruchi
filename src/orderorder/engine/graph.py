@@ -119,6 +119,7 @@ def build_verify_graph(
         # unsupported, which is the distinction the verdict depends on.
         # The headnote is the publisher's summary, not the court's words, so it is not evidence for a
         # claim. `engine.search.build_index` excludes it for the same reason.
+        citation = state["citation"]
         paragraphs = [
             (str(paragraph.seq), paragraph.printed_label, paragraph.body)
             for paragraph in state.get("paragraphs") or []
@@ -130,6 +131,7 @@ def build_verify_graph(
                 state.get("candidates") or [],
                 model,
                 paragraphs=paragraphs,
+                claimed_pinpoint=citation.pinpoint.label if citation.pinpoint else None,
             )
         }
 

@@ -168,6 +168,62 @@ def test_a_model_disagreeing_with_its_own_quote_asks_for_review_not_a_finding() 
     assert "paragraph 3" in (verdict.review_reason or "")
 
 
+def test_a_located_claim_away_from_the_brief_s_pinpoint_is_reported() -> None:
+    scope = _scope(quote_match_type="located", located_label="3", matched_paragraph_label="3")
+    verdict = build_verdict(
+        CITATION, CLAIM, FOUND, pinpoint=GOOD_PINPOINT, scope=scope, claimed_pinpoint="5"
+    )
+    finding = next(f for f in verdict.findings if f.mode == MODE_WRONG_PINPOINT)
+    assert "paragraph 3" in finding.detail
+    assert "paragraph 5" in finding.detail
+
+
+def test_a_located_claim_at_the_brief_s_pinpoint_is_corroborated() -> None:
+    scope = _scope(quote_match_type="located", located_label="3", matched_paragraph_label="3")
+    verdict = build_verdict(
+        CITATION, CLAIM, FOUND, pinpoint=GOOD_PINPOINT, scope=scope, claimed_pinpoint="3"
+    )
+    assert not any(f.mode == MODE_WRONG_PINPOINT for f in verdict.findings)
+    assert verdict.grade == "A"
+    assert not verdict.needs_review
+
+
+def test_an_unlocated_claim_asks_for_review_instead_of_a_pinpoint_finding() -> None:
+    scope = _scope(
+        quote=None,
+        quote_verified=False,
+        matched_paragraph_label=None,
+        quote_match_type="not_located",
+        pinpoint_unchecked=True,
+    )
+    verdict = build_verdict(
+        CITATION, CLAIM, FOUND, pinpoint=GOOD_PINPOINT, scope=scope, claimed_pinpoint="7"
+    )
+    assert not any(f.mode == MODE_WRONG_PINPOINT for f in verdict.findings)
+    assert verdict.needs_review
+    assert "pinpoint could not be checked" in (verdict.review_reason or "")
+
+
+def test_an_unlocated_claim_still_reports_the_unchecked_pinpoint() -> None:
+    """The scope check gives up before support is assessed; the pinpoint note must survive that."""
+    scope = _scope(
+        support="not_assessed",
+        model_support="full",
+        quote=None,
+        quote_verified=False,
+        matched_paragraph_label=None,
+        evidence_missing=True,
+        needs_review=True,
+        pinpoint_unchecked=True,
+        review_reason="no sentence in the judgment states the claim",
+    )
+    verdict = build_verdict(
+        CITATION, CLAIM, FOUND, pinpoint=GOOD_PINPOINT, scope=scope, claimed_pinpoint="7"
+    )
+    assert not any(f.mode == MODE_WRONG_PINPOINT for f in verdict.findings)
+    assert "pinpoint could not be checked" in (verdict.review_reason or "")
+
+
 def test_deductions_accumulate() -> None:
     scope = _scope(support="partial", gap="narrower than claimed")
     verdict = build_verdict(CITATION, CLAIM, FOUND, pinpoint=BAD_PINPOINT, scope=scope, likely_quoted=True)
