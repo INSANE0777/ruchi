@@ -73,7 +73,9 @@ otherwise the claim itself has to be located, and a failed lookup is a review ra
 close to free (false alarms fall to the guardrail, wrong-paragraph catch unchanged, because
 `check_pinpoint` catches that corruption independently), while on paraphrases most wrong-paragraph
 catches become reviews. The case for semantic location now rests on those reviews, not on the
-103/131 comparison.
+103/131 comparison. The cheap CPU encoder was measured separately: top-1 58% at the true source and
+a 0.02 cosine margin between right and wrong, so it does not decide those reviews
+(`semantic-locate-minilm.md`).
 
 ## Where each defect now stands
 
