@@ -2,8 +2,9 @@
 
 *Replay of the 2026-10-28 locate run. Applies the mode-12 decision from `engine/verdict.py` and `engine/scope.py` to the stored model answers in `responses-locate.jsonl`. No model call. Every other finding is held fixed; a fresh-cache re-run is the confirmation, not this table.*
 
-* Rows: 1010; arms reconstructed: 664; not scored: 346
-* Not scored by reason: {'no_pinpoint': 346}. A wrong-judgment citation has no pinpoint, so the rule cannot change its findings.
+* Rows: 1010; unique arm/item pairs: 1004; duplicates collapsed: 6
+* Arms reconstructed: 664; not scored: 344
+* Not scored by reason: {'no_pinpoint': 344}. A wrong-judgment citation has no pinpoint, so the rule cannot change its findings.
 
 ## The diagnostic, against the arm's own pinpoint
 
@@ -11,10 +12,10 @@ Of the mode-12 rows the old rule raised, where the content-word locator places t
 
 | arm | scope mode-12 rows | at the claimed paragraph | at the true source | elsewhere (other) | unlocated |
 |---|---|---|---|---|---|
-| `paraphrase_clean` | 21 | 1 | 0 | 3 | 17 |
+| `paraphrase_clean` | 20 | 1 | 0 | 3 | 16 |
 | `paraphrase_wrong_paragraph` | 101 | 0 | 5 | 3 | 93 |
 | `verbatim_clean` | 12 | 6 | 0 | 6 | 0 |
-| `verbatim_wrong_paragraph` | 129 | 0 | 103 | 15 | 11 |
+| `verbatim_wrong_paragraph` | 128 | 0 | 103 | 14 | 11 |
 
 ## Outcomes before and after, same model answers
 
@@ -22,10 +23,10 @@ False alarms are pointer findings on the clean arms, over decided clean rows. De
 
 | arm | before | after | false alarms / catch |
 |---|---|---|---|
-| `paraphrase_clean` | pass 125, wrong_flag 31, abstain 13 | pass 142, wrong_flag 13, abstain 14 | false alarms 20% [14%-27%] -> 8% [5%-14%]; decided 156 -> 155 of 169; abstain 13 -> 14 |
-| `paraphrase_wrong_paragraph` | caught 112, not_caught 13, abstain 31 | caught 19, not_caught 13, abstain 124 | all-in catch 72% [64%-78%] -> 12% [8%-18%]; decided catch 90% [83%-94%] -> 59% [42%-74%]; abstain 31 -> 124 |
-| `verbatim_clean` | pass 162, wrong_flag 14, abstain 1 | pass 168, wrong_flag 8, abstain 1 | false alarms 8% [5%-13%] -> 5% [2%-9%]; decided 176 -> 176 of 177; abstain 1 -> 1 |
-| `verbatim_wrong_paragraph` | caught 131, not_caught 8, abstain 23 | caught 130, not_caught 8, abstain 24 | all-in catch 81% [74%-86%] -> 80% [73%-86%]; decided catch 94% [89%-97%] -> 94% [89%-97%]; abstain 23 -> 24 |
+| `paraphrase_clean` | pass 125, wrong_flag 30, abstain 13 | pass 141, wrong_flag 13, abstain 14 | false alarms 19% [14%-26%] -> 8% [5%-14%]; decided 155 -> 154 of 168; abstain 13 -> 14 |
+| `paraphrase_wrong_paragraph` | caught 112, not_caught 13, abstain 30 | caught 19, not_caught 13, abstain 123 | all-in catch 72% [65%-79%] -> 12% [8%-18%]; decided catch 90% [83%-94%] -> 59% [42%-74%]; abstain 30 -> 123 |
+| `verbatim_clean` | pass 161, wrong_flag 14, abstain 1 | pass 167, wrong_flag 8, abstain 1 | false alarms 8% [5%-13%] -> 5% [2%-9%]; decided 175 -> 175 of 176; abstain 1 -> 1 |
+| `verbatim_wrong_paragraph` | caught 130, not_caught 8, abstain 23 | caught 129, not_caught 8, abstain 24 | all-in catch 81% [74%-86%] -> 80% [73%-86%]; decided catch 94% [89%-97%] -> 94% [89%-97%]; abstain 23 -> 24 |
 
 The after column is a counterfactual on the stored answers, not a new measurement: the model was not asked again, and the rows that become reviews are counted as reviews.
 

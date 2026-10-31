@@ -41,6 +41,7 @@ from orderorder.evaluation.perturb import (  # noqa: E402
     ArmItem,
     BaseItem,
     Paraphrase,
+    _errored,
     build_arms,
     classify,
     wilson,
@@ -131,7 +132,16 @@ def main() -> int:
         else build_all_arms(Path(args.items), Path(args.paraphrases))
     )
     by_key = {(arm.arm, arm.item_id): arm for arm in arms}
-    rows = read_jsonl(Path(args.responses))
+    raw_rows = read_jsonl(Path(args.responses))
+    # A retried item leaves more than one row, and the frozen sample has one duplicated item id.
+    # The protocol's summarise collapses to one row per arm/item, last non-errored attempt wins;
+    # do the same before scoring or the duplicate is counted twice.
+    latest: dict[tuple[str, str], dict] = {}
+    for row in raw_rows:
+        key = (row.get("arm"), row.get("item_id"))
+        if key not in latest or not _errored(row) or _errored(latest[key]):
+            latest[key] = row
+    rows = list(latest.values())
 
     before: dict[str, Counter[str]] = defaultdict(Counter)
     after: dict[str, Counter[str]] = defaultdict(Counter)
@@ -229,7 +239,11 @@ def main() -> int:
         " this table.*"
     )
     lines.append("")
-    lines.append(f"* Rows: {len(rows)}; arms reconstructed: {len(arms)}; not scored: {sum(skipped.values())}")
+    lines.append(
+        f"* Rows: {len(raw_rows)}; unique arm/item pairs: {len(rows)}; duplicates collapsed: "
+        f"{len(raw_rows) - len(rows)}"
+    )
+    lines.append(f"* Arms reconstructed: {len(arms)}; not scored: {sum(skipped.values())}")
     if skipped:
         lines.append(
             f"* Not scored by reason: {dict(skipped)}. A wrong-judgment citation has no pinpoint, so"
