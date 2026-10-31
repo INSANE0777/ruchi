@@ -41,22 +41,35 @@ Re-reading the eight against the protocol's rule ("changes the proposition in a 
 | `0d897aca1edcab4a` | faithful | "may not by itself be" reads as "is not, by itself"; the paraphrase states the same rule. |
 
 That gives **5/30 drift**, which is at or below the threshold. So the two reads disagree on whether
-the family is exploratory, and the disagreement is not cosmetic: three of the eight are modality
-changes that no human reader would call stylistic, and three of the remaining five are interpretive.
+the family is exploratory, and the disagreement is not cosmetic: two of the accepted five are
+mandatory-to-advisory weakenings (`must` → `should`), one drops a covered actor, one turns a legal
+exclusion into indifference, and one crosses "inquiry" into "investigation". The three rejected pairs
+are interpretive: a relative clause read as discretion, an implied actor made explicit, and a
+qualified "may not" read as a categorical "is not".
 
 ## Status: contested, and the human check is now decisive
 
 The protocol calls for a hand comparison. Two AI reads cannot satisfy it, and they do not agree with
 each other. Until a person reads the 30 pairs, the paraphrase family is **not established as the
-primary endpoint**, and the v2 rates are provisional. The specific question for the human is whether
-the five adjudicated drifts (or Codex's full eight) cross the six-pair threshold; if they do, the
-family is reported as exploratory and the primary endpoint moves to the verbatim wrong-paragraph arm.
+primary endpoint**, and the v2 rates are provisional.
 
-The one thing that is already clear: **the 0/30 pre-screen was too lenient.** Three modality
-weakenings (`must` → `should` twice, `may` → `will`, `may not` → `is not`) and one dropped actor
-survived the guards, which check numbers and entities but not modality. A future generation should
-add a modality guard, and the paraphrase prompt should say that `must`, `shall`, `may` and `should`
-must keep their force.
+The five accepted drifts are already below the threshold. The status therefore turns on the three
+pairs the re-read rejected; if a person accepts **two** of them, the count reaches 7 and the family
+is exploratory. Those three are:
+
+* `f100c83976af7459` — "as may be specified" → "will designate": a defining relative clause read as a
+  discretion, or a real modal change?
+* `20a51e137a5de3f4` — "it could not have been the intention" → "the Court cannot have meant": an
+  implied actor made explicit, or a changed attribution?
+* `0d897aca1edcab4a` — "may not by itself be a distinct enforceable right" → "is not alone an
+  enforceable right": a qualified possibility turned categorical, or the correct legal reading?
+
+The one thing that is already clear: **the 0/30 pre-screen was too lenient.** Two mandatory-to-
+advisory weakenings (`must` → `should`), a dropped "or its counsel", a legal exclusion turned into
+indifference, and an "inquiry" crossed into an "investigation" survived the guards, which check
+numbers and entities but not modality or legal stage. A future generation should add a modality
+guard, and the paraphrase prompt should say that `must`, `shall`, `may` and `should` must keep their
+force.
 
 ## Files
 

@@ -10,11 +10,12 @@
 
 > **Amendment, 2026-11-01.** The "0/30 drift" this report was first written with is the assistant's
 > own pre-screen and is superseded by the independent read and the adjudication in
-> `paraphrase-check-v2-second-read.md`: 8/30 on a strict blind read, 5/30 after re-reading, with
-> three clear modality weakenings (`must` → `should` twice, `may` → `will`, `may not` → `is not`) and
-> one dropped actor. Whether the family is exploratory depends on a human's reading of the five
-> disputed pairs. Until that happens, every v2 rate below is provisional and the paraphrase family is
-> not claimed as the primary endpoint.
+> `paraphrase-check-v2-second-read.md`: 8/30 on a strict blind read, 5/30 after re-reading — two
+> mandatory-to-advisory weakenings (`must` → `should`), one dropped "or its counsel", one legal
+> exclusion turned into indifference, one "inquiry" crossed into "investigation". Whether the family
+> is exploratory depends on a human's reading of the three pairs the re-read rejected: if two of them
+> are accepted as drift, the count reaches 7 and the family is exploratory. Until that happens, every
+> v2 rate below is provisional and the paraphrase family is not claimed as the primary endpoint.
 
 ## The replay was right
 
