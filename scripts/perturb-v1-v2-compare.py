@@ -141,7 +141,7 @@ def main() -> int:
     lines += [
         "## Paired, shared items only",
         "",
-        "| arm | pairs | unchanged | changed | transitions |",
+        "| arm | pairs | v1 outcome | v2 outcome | transitions |",
         "|---|---|---|---|---|",
     ]
     for arm in ARMS:
@@ -156,14 +156,20 @@ def main() -> int:
         transitions: Counter[tuple[str, str]] = Counter(
             (classify(stub, left), classify(stub, right)) for left, right in pairs
         )
-        unchanged = sum(count for (before, after), count in transitions.items() if before == after)
-        changed = len(pairs) - unchanged
+        before = Counter(classify(stub, left) for left, _ in pairs)
+        after = Counter(classify(stub, right) for _, right in pairs)
+        if arm.endswith("clean"):
+            before_text = f"wrong flags {before['wrong_flag']}, abstain {before['abstain']}"
+            after_text = f"wrong flags {after['wrong_flag']}, abstain {after['abstain']}"
+        else:
+            before_text = f"caught {before['caught']}, abstain {before['abstain']}"
+            after_text = f"caught {after['caught']}, abstain {after['abstain']}"
         detail = "; ".join(
-            f"{before}->{after} {count}"
-            for (before, after), count in transitions.most_common()
-            if before != after
+            f"{old}->{new} {count}"
+            for (old, new), count in transitions.most_common()
+            if old != new
         ) or "none"
-        lines.append(f"| `{arm}` | {len(pairs)} | {unchanged} | {changed} | {detail} |")
+        lines.append(f"| `{arm}` | {len(pairs)} | {before_text} | {after_text} | {detail} |")
     lines.append("")
 
     report = "\n".join(lines)

@@ -1,0 +1,16 @@
+295 arm results
+
+paraphrase_clean                 n=102
+  pass 80 · wrong flag 9 · caught 0 · not caught 0 · abstain 13 · error 0
+  false alarms 10% [5%-18%]  n=89
+
+paraphrase_wrong_judgment        n=102
+  pass 0 · wrong flag 0 · caught 76 · not caught 18 · abstain 8 · error 0
+  decided catch 81% [72%-88%]  n=94
+  all-in catch 75%  n=102
+
+paraphrase_wrong_paragraph       n=91
+  pass 0 · wrong flag 0 · caught 16 · not caught 6 · abstain 69 · error 0
+  decided catch 73% [52%-87%]  n=22
+  all-in catch 18%  n=91
+
