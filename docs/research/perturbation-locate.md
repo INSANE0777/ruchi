@@ -1,5 +1,14 @@
 # After the repair: same 177 items, engine locates the evidence
 
+> **Correction, 2026-10-31.** The section "The remaining false alarms are not fixable by a threshold"
+> compared the locator's paragraph with `items.jsonl`'s `cited_paragraph_id`, the paragraph the quote
+> really came from, not the wrong paragraph the arm's citation names. Against the arm's own pinpoint
+> the locator placed the claim at the cited paragraph in **0 of 131** rows, not 103, so the rule was
+> never tested here. Commit `64b1e3a` now implements it, and `perturbation-mode12-replay.md` measures
+> its effect on the stored answers. Two counts below are also corrected: 15 of the 26 locator-settled
+> verbatim-clean rows changed from flag to pass (8 already passed, 3 remain flagged), and three
+> corruptions passed, not four. `scripts/perturb-mode12-replay.py` reproduces the diagnostic.
+
 * Run date: 2026-10-28 · model `openai:deepseek-ai/DeepSeek-V4.1-Flash` via River, no fallbacks
 * Same sample, arms and scoring rules as `perturbation-river.md`
 * Changes measured here: the engine locates the supporting sentence instead of trusting the model's
@@ -27,12 +36,12 @@ rather than decided.
 
 The model's quotation is no longer the only evidence. When it fails to verify, the engine searches
 the cited judgment for the sentence that best matches the claim and, if it finds one, records that
-as the evidence. Of 1,010 arms, **59** were settled this way: 26 correct verbatim citations that
-would previously have been flagged for an invented quote are now passes.
+as the evidence. Of 1,010 arms, **59** were settled this way. Of the 26 verbatim-clean rows among
+them, **15** changed from a flag to a pass, 8 were already passes, and 3 remain flagged.
 
 ## What it cost, measured
 
-Four corruptions **passed** because the locator found a similar sentence in the cited judgment:
+Three corruptions **passed** because the locator found a similar sentence in the cited judgment:
 
 | arm | rows where the locator passed a corrupted citation |
 |---|---|
@@ -43,28 +52,35 @@ Five percent of the locator's 59 uses — and two of the three in a wrong paragr
 the claim's wording really does recur in the cited paragraph, which is a limitation of the corpus
 rather than of the locator.
 
-## The remaining false alarms are not fixable by a threshold
+## The remaining false alarms: the threshold rule was never tested
 
 Of the 45 pointer findings still raised on correct citations, **33 are mode 12** — the model's
 quotation verified, but in a different paragraph than the brief cites.
 
 The obvious repair is to let the locator decide: if the claim's evidence sits at the claimed
-paragraph, no finding. That was tested and **rejected on the data**: in the `verbatim_wrong_paragraph`
-arms the locator reports the claim's evidence at the cited (wrong) paragraph in **103 of 131** rows.
-The reason is textual: an eight-word run of content words appears often enough across a long
-judgment that a 0.5 containment threshold cannot tell "the same passage" from "a passage about the
-same thing". Suppressing mode 12 on that evidence would have destroyed most of the study's catch.
+paragraph, no finding. The first version of this report said that was tested and rejected, with the
+locator finding the claim at the cited (wrong) paragraph in 103 of 131 rows. That comparison was
+against the paragraph the quote really came from, not the paragraph the arm cites. Against the arm's
+own pinpoint the locator places the claim at that paragraph in **0 of the 131 mode-12 rows** (129 of
+them scope findings): 103 land at the true source, 17 elsewhere, and 11 are unlocated. The rule would
+have suppressed none of those catches. The "eight-word run" explanation was also wrong:
+`engine/locate.py` scores the share of the claim's content words a sentence carries, not consecutive
+runs.
 
-So the honest statement is: **pinpoint accuracy for paraphrased claims needs semantic location, not a
-better threshold.** That is the next piece of work, and it is the one thing standing between 19% and
-a rate an advocate would tolerate.
+Commit `64b1e3a` implements the rule — a verified quote at the claimed pinpoint corroborates it;
+otherwise the claim itself has to be located, and a failed lookup is a review rather than a finding.
+`perturbation-mode12-replay.md` applies it to the stored answers: on verbatim citations the rule is
+close to free (false alarms fall to the guardrail, wrong-paragraph catch unchanged, because
+`check_pinpoint` catches that corruption independently), while on paraphrases most wrong-paragraph
+catches become reviews. The case for semantic location now rests on those reviews, not on the
+103/131 comparison.
 
 ## Where each defect now stands
 
 | defect | state |
 |---|---|
 | invented quotations (49 of 89 flags) | **fixed** — the engine supplies the evidence; the model is never believed about a quote it cannot verify |
-| pinpoint false alarms (30) | **halved in practice** (20%→8% verbatim); the residual 33 need semantic location |
+| pinpoint false alarms (30) | **halved in practice** (20%→8% verbatim); the replay shows the rule is safe on verbatim and costly on paraphrase, so the 93 paraphrase reviews are the semantic-location target |
 | wrong-judgment misses | **now visible**: silent passes became catches or reviews; decided catch 83–84% |
 | support unlabelled | **tooling shipped**, `docs/research/support-sheet.csv`; needs a person to fill 60 rows |
 | voice gap | **fixed** — recitation vocabulary extended, `INSC:2015:1031` now attributes correctly |
@@ -73,6 +89,8 @@ a rate an advocate would tolerate.
 ## Limitations
 
 * One model, one sample. The before column is River DeepSeek as well, so model is held constant.
+* The suppression rule was not tested by this run; the correction at the top and
+  `perturbation-mode12-replay.md` replace the conclusion this run drew from the 103/131 comparison.
 * The 8% verbatim rate is 14 flags in 175 items: the interval reaches 13%, and the pre-registered
   guardrail was 5%.
 * Two of the three locator false negatives are on items whose claim really does recur in the cited
