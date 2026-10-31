@@ -7,7 +7,6 @@ nothing needs the 3 GB corpus.
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import json
 from collections import Counter
 
@@ -28,8 +27,12 @@ from orderorder.evaluation.perturb import (
     BaseItem,
     Paraphrase,
     ParaphraseOut,
+    _added_entity,
+    _cache_key,
     _edge_order,
+    _numbers,
     _ordered_edges,
+    _unique_by_item_id,
     build_arms,
     classify,
     format_perturb,
@@ -521,6 +524,7 @@ def test_a_paraphrase_that_copies_the_run_is_rejected(corpus) -> None:
     paraphrases = make_paraphrases(items, _Stub(copied, copied), reject_log=reject)
     assert paraphrases == []
     assert reject and reject[0]["reason"] == "overlap"
+    assert reject[0]["text"] == copied
 
 
 def test_a_paraphrase_that_copies_eight_words_of_the_claim_is_rejected(session) -> None:
@@ -648,6 +652,57 @@ def test_a_faithful_restatement_keeps_its_numbers_and_parties() -> None:
     )
     paraphrases = make_paraphrases([_base(claim)], _Stub(text))
     assert [p.text for p in paraphrases] == [text]
+
+
+def test_a_number_written_as_a_word_is_the_same_number() -> None:
+    claim = "The appellant shall deposit Rs 25,000 with the Registry within 4 weeks."
+    text = "The appellant must deposit Rs 25,000 in the Registry within four weeks."
+    paraphrases = make_paraphrases([_base(claim)], _Stub(text, text))
+    assert [p.text for p in paraphrases] == [text]
+
+
+def test_a_leading_list_marker_is_not_a_number() -> None:
+    claim = "1. The court must record reasons for every ad interim order it passes."
+    text = "Reasons must be recorded by the court for each ad interim order it passes."
+    paraphrases = make_paraphrases([_base(claim)], _Stub(text, text))
+    assert [p.text for p in paraphrases] == [text]
+
+
+def test_a_possessive_of_a_source_word_is_not_an_added_entity() -> None:
+    source = (
+        "The Commission may award compensation under conventional heads to the spouse and children."
+    )
+    text = (
+        "The Commission's power to grant compensation on conventional heads extends to the "
+        "deceased's spouse and children."
+    )
+    assert _added_entity(text, source) is None
+    paraphrases = make_paraphrases([_base(source)], _Stub(text, text))
+    assert [p.text for p in paraphrases] == [text]
+
+
+def test_a_plural_of_a_source_word_is_not_an_added_entity() -> None:
+    source = (
+        "Article 21 of the Constitution protects the right to live with dignity and personal liberty."
+    )
+    text = (
+        "Articles 21 protect the right to live with dignity and liberty of the person."
+    )
+    assert _added_entity(text, source) is None
+    paraphrases = make_paraphrases([_base(source)], _Stub(text, text))
+    assert [p.text for p in paraphrases] == [text]
+
+
+def test_digits_inside_a_corrupted_word_are_not_numbers() -> None:
+    assert _numbers("The 111ere reasonable apprehension") == Counter()
+    assert _numbers("section 111") == Counter({"111": 1})
+
+
+def test_a_duplicate_item_id_is_dropped_before_the_quota() -> None:
+    counts: Counter[str] = Counter()
+    unique = _unique_by_item_id([_base("one"), _base("two")], counts)
+    assert len(unique) == 1
+    assert counts["duplicate_item"] == 1
 
 
 def test_the_longest_shared_run_counts_words() -> None:
@@ -997,10 +1052,60 @@ def _cached(
     model_id: str, *, arm: str = "verbatim_clean", item_id: str = "x", prompt_versions: str = "v1"
 ) -> dict:
     row = _row(arm=arm, item_id=item_id, model_id=model_id, prompt_versions=prompt_versions)
-    row["cache_key"] = hashlib.sha256(
-        f"{arm}|{item_id}|{prompt_versions}|{model_id}".encode()
-    ).hexdigest()
+    row["cache_key"] = _cache_key(_arm(arm, item_id), prompt_versions, model_id)
     return row
+
+
+def test_a_cached_row_is_rerun_when_the_claim_changes(tmp_path) -> None:
+    cache = tmp_path / "responses.jsonl"
+    cache.write_text(json.dumps(_cached("new-model")) + "\n", encoding="utf-8")
+    changed = ArmItem(
+        arm="verbatim_clean",
+        item_id="x",
+        claim="a different claim",
+        citation="2015 INSC 1, para 3",
+        expected_modes=(12, 4),
+    )
+    seen: list[str] = []
+
+    def verify(arm):
+        seen.append(arm.claim)
+        return _row(model_id="new-model", prompt_versions="v1")
+
+    rows = run_arms(
+        [changed],
+        verify_fn=verify,
+        cache_path=cache,
+        model_id="new-model",
+        prompt_versions="v1",
+    )
+    assert seen == ["a different claim"]
+    assert len(rows) == 1
+
+
+def test_pinned_versions_are_written_even_when_the_row_omits_them(tmp_path) -> None:
+    cache = tmp_path / "responses.jsonl"
+    calls: list[str] = []
+
+    def verify(arm):
+        calls.append(arm.arm)
+        return _row()
+
+    run_arms(
+        [_arm("verbatim_clean")],
+        verify_fn=verify,
+        cache_path=cache,
+        model_id="m",
+        prompt_versions="v1",
+    )
+    run_arms(
+        [_arm("verbatim_clean")],
+        verify_fn=verify,
+        cache_path=cache,
+        model_id="m",
+        prompt_versions="v1",
+    )
+    assert calls == ["verbatim_clean"], "a pinned key must be reused on the next run"
 
 
 def test_a_cached_row_from_a_different_model_is_rerun(tmp_path) -> None:

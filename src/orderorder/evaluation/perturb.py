@@ -224,6 +224,19 @@ def _ordered_edges(seed: int, rows) -> list:
     return sorted(rows, key=lambda row: (_edge_order(seed, row[1], row[2], row[3]), row[0]))
 
 
+def _unique_by_item_id(items: list[BaseItem], counts: Counter[str]) -> list[BaseItem]:
+    """One row per item id. Two edges can resolve to the same item, and the quota must not count it twice."""
+    seen: set[str] = set()
+    unique: list[BaseItem] = []
+    for item in items:
+        if item.item_id in seen:
+            counts["duplicate_item"] += 1
+            continue
+        seen.add(item.item_id)
+        unique.append(item)
+    return unique
+
+
 def sample_base_items(
     session: Session,
     *,
@@ -372,7 +385,9 @@ def sample_base_items(
         per_citing[citing.id] += 1
         pool[decade] += 1
 
-    ordered = sorted(candidates, key=lambda item: (item.decade, item.item_id))
+    ordered = _unique_by_item_id(
+        sorted(candidates, key=lambda item: (item.decade, item.item_id)), counts
+    )
     random.Random(seed).shuffle(ordered)
 
     chosen: list[BaseItem] = []
@@ -475,7 +490,162 @@ FOREIGN = re.compile(
     re.IGNORECASE,
 )
 CAPITALISED = re.compile(r"\b[A-Z][A-Za-z']{2,}\b")
-DIGITS = re.compile(r"\d+")
+# Standalone digits only: `\d+` also matched the digits inside an OCR-corrupted word ("111ere").
+DIGITS = re.compile(r"(?<![A-Za-z0-9])\d+(?![A-Za-z0-9])")
+# A leading list marker ("1.", "(2)") is formatting, not part of the proposition.
+ENUMERATION = re.compile(r"^\s*\(?\d+[.)]\s+")
+
+# Capitalised by grammar, not by naming something the source lacks. Adding one of these to a
+# restatement does not add a party, a statute or a jurisdiction.
+GENERIC_CAPITALS = frozenset(
+    {
+        "act",
+        "acts",
+        "also",
+        "and",
+        "any",
+        "appeal",
+        "appeals",
+        "article",
+        "articles",
+        "but",
+        "by",
+        "can",
+        "code",
+        "codes",
+        "could",
+        "court",
+        "courts",
+        "fifth",
+        "first",
+        "for",
+        "fourth",
+        "from",
+        "further",
+        "however",
+        "if",
+        "in",
+        "may",
+        "moreover",
+        "must",
+        "next",
+        "no",
+        "not",
+        "of",
+        "on",
+        "or",
+        "order",
+        "orders",
+        "paragraph",
+        "paragraphs",
+        "rule",
+        "rules",
+        "schedule",
+        "schedules",
+        "second",
+        "section",
+        "sections",
+        "shall",
+        "should",
+        "such",
+        "the",
+        "therefore",
+        "these",
+        "third",
+        "this",
+        "those",
+        "thus",
+        "to",
+        "when",
+        "where",
+        "while",
+        "with",
+        "would",
+    }
+)
+
+# Spelled-out numbers and ordinals, folded to digits so "four weeks" equals "4 weeks".
+NUMBER_WORDS = {
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90,
+    "first": 1,
+    "second": 2,
+    "third": 3,
+    "fourth": 4,
+    "fifth": 5,
+    "sixth": 6,
+    "seventh": 7,
+    "eighth": 8,
+    "ninth": 9,
+    "tenth": 10,
+    "eleventh": 11,
+    "twelfth": 12,
+    "thirteenth": 13,
+    "fourteenth": 14,
+    "fifteenth": 15,
+    "sixteenth": 16,
+    "seventeenth": 17,
+    "eighteenth": 18,
+    "nineteenth": 19,
+    "twentieth": 20,
+}
+
+
+def _stem(word: str) -> str:
+    """Lower-case, possessive-free, plural-folded form, so two spellings of one term compare equal."""
+    word = word.lower().replace("\u2019", "'")
+    if word.endswith("'s"):
+        word = word[:-2]
+    word = word.rstrip("'")
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        word = word[:-1]
+    return word
+
+
+def _number_tokens(text: str) -> list[str]:
+    """Standalone numbers, with number words folded to digits.
+
+    shortcut: a compound above ninety-nine ("one hundred") is read token by token rather than as
+    one value; upgrade when a claim using one is rejected for a number that did not change.
+    """
+    body = ENUMERATION.sub("", text or "", count=1)
+    tokens = [match.group(0) for match in DIGITS.finditer(body)]
+    for match in re.finditer(r"[A-Za-z]+(?:-[A-Za-z]+)*", body):
+        value = 0
+        for word in match.group(0).lower().split("-"):
+            if word not in NUMBER_WORDS:
+                value = None
+                break
+            value += NUMBER_WORDS[word]
+        if value is not None:
+            tokens.append(str(value))
+    return tokens
 
 
 def _foreign_jurisdiction(text: str, source: str) -> str | None:
@@ -488,23 +658,32 @@ def _foreign_jurisdiction(text: str, source: str) -> str | None:
 
 
 def _added_entity(text: str, source: str) -> str | None:
-    """A capitalised word the source never uses, ignoring the sentence's first word."""
-    used = {word.lower() for word in WORD.findall(source)}
+    """A capitalised word the source never uses, ignoring the sentence's first word.
+
+    Possessives and plurals are folded to one stem, and words capitalised by grammar ("Section",
+    "Court", "Second") are not entities. Without both, faithful restatements were rejected for
+    writing "Commission's" where the source wrote "Commission".
+    """
+    used = {_stem(word) for word in WORD.findall(source)}
     for match in CAPITALISED.finditer(text):
         if WORD.search(text[: match.start()]) is None:
             continue
-        if match.group(0).lower() not in used:
-            return match.group(0)
+        word = match.group(0)
+        stem = _stem(word)
+        if stem in GENERIC_CAPITALS or stem in NUMBER_WORDS:
+            continue
+        if stem not in used:
+            return word
     return None
 
 
 def _numbers(text: str) -> Counter[str]:
-    """Every run of digits in the text, counted, so a sum or a section cannot change."""
-    return Counter(DIGITS.findall(text))
+    """Every standalone number in the text, counted, so a sum or a section cannot change."""
+    return Counter(_number_tokens(text))
 
 
 def _digit_text(text: str) -> str:
-    return " ".join(DIGITS.findall(text)) or "none"
+    return " ".join(_number_tokens(text)) or "none"
 
 
 def make_paraphrases(
@@ -519,6 +698,7 @@ def make_paraphrases(
     out: list[Paraphrase] = []
     for item in items:
         reason, detail = "error", ""
+        text = ""
         for _ in range(2):
             try:
                 answer = model.invoke(PARAPHRASE_PROMPT.format(claim=item.claim, quote=item.quote))
@@ -550,7 +730,11 @@ def make_paraphrases(
                 reason = ""
                 break
         if reason:
-            reject_log.append({"item_id": item.item_id, "reason": reason, "detail": detail})
+            # The rejected text is kept: without it the guard's own errors cannot be told from
+            # drift, and the reject log cannot be audited or re-scored offline.
+            reject_log.append(
+                {"item_id": item.item_id, "reason": reason, "detail": detail, "text": text}
+            )
         if progress is not None:
             progress(len(out) + len(reject_log), len(items))
     return out
@@ -871,8 +1055,23 @@ def summarise(arms: list[ArmItem], rows: list[dict]) -> dict:
 
 # --- runner -----------------------------------------------------------------------------------
 
-def _cache_key(arm: str, item_id: str, prompt_versions: str, model_id: str) -> str:
-    raw = f"{arm}|{item_id}|{prompt_versions}|{model_id}"
+# Bumped when the verdict or the arm construction changes. An old cache row then fails its key and
+# is re-run instead of silently reporting a decision the current engine would not make.
+CACHE_SCHEMA = 2
+
+
+def _cache_key(arm: ArmItem, prompt_versions: str, model_id: str) -> str:
+    raw = "|".join(
+        (
+            str(CACHE_SCHEMA),
+            arm.arm,
+            arm.item_id,
+            arm.citation,
+            arm.claim,
+            prompt_versions,
+            model_id,
+        )
+    )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -889,9 +1088,9 @@ def run_arms(
 ) -> list[dict]:
     """Run every arm once, resuming from the cache and never re-billing a completed item.
 
-    A cached row is reused only when its `cache_key` matches this run's arm, item, prompt versions
-    and model. When a value is not pinned here, the cached row's own value is used, so a cache
-    written before the key existed is re-run once and keyed from then on.
+    A cached row is reused only when its key matches this run's arm, claim, citation, prompt
+    versions and model. When a value is not pinned here, the cached row's own value is used, so a
+    cache written before the key existed is re-run once and keyed from then on.
 
     `abort_when` receives the rows completed so far and returns a message when the run must stop.
     The rows already written stay in the cache and the message is raised as `RuntimeError`, so a
@@ -901,6 +1100,7 @@ def run_arms(
     cache_path.parent.mkdir(parents=True, exist_ok=True)
 
     done: dict[tuple[str, str], dict] = {}
+    by_key = {(arm.arm, arm.item_id): arm for arm in arms}
     if cache_path.exists():
         for line in cache_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
@@ -908,9 +1108,11 @@ def run_arms(
             row = json.loads(line)
             if _errored(row):
                 continue
+            cached_arm = by_key.get((row["arm"], row["item_id"]))
+            if cached_arm is None:
+                continue
             wanted = _cache_key(
-                row["arm"],
-                row["item_id"],
+                cached_arm,
                 prompt_versions if prompt_versions is not None else row.get("prompt_versions") or "",
                 model_id if model_id is not None else row.get("model_id") or "",
             )
@@ -928,10 +1130,9 @@ def run_arms(
         row["arm"] = arm.arm
         row["item_id"] = arm.item_id
         row["cache_key"] = _cache_key(
-            arm.arm,
-            arm.item_id,
-            row.get("prompt_versions") or "",
-            row.get("model_id") or "",
+            arm,
+            prompt_versions if prompt_versions is not None else row.get("prompt_versions") or "",
+            model_id if model_id is not None else row.get("model_id") or "",
         )
         with lock, cache_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(row, sort_keys=True) + "\n")

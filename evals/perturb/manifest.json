@@ -5,6 +5,7 @@
   "max_edges": 6000,
   "shingle_words": 8,
   "min_quote_words": 12,
+  "notes": "Frozen 177-row sample. item_id 7e53f71db5887d13 appears twice, so 177 rows are 176 items; the sample is not regenerated. The sampler now drops duplicate ids on regeneration.",
   "counts": {
     "decades_targeted": 8,
     "edges_seen": 6000,
