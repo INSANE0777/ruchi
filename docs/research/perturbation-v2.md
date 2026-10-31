@@ -20,8 +20,9 @@ The v1 paraphrases were run again under HEAD with a fresh cache
 
 The two independent numbers that matter — the clean-arm false alarms and the wrong-paragraph
 decisions — match the replay exactly. The mode-12 correction is confirmed end to end on paraphrases,
-not just in a counterfactual. On the wrong-judgment arm the rule moved 6 rows from not-caught to
-abstain against the old locate run (27 → 21 not caught, 12 → 18 abstain), with the same 129 catches.
+not just in a counterfactual. The verbatim arms were confirmed the same way a few hours later
+(`perturbation-mode12-confirmed.md`). On the wrong-judgment arm the rule moved 6 rows from not-caught
+to abstain against the old locate run (27 → 21 not caught, 12 → 18 abstain), with the same 129 catches.
 
 ## v2, all accepted items
 

@@ -34,4 +34,5 @@ The after column is a counterfactual on the stored answers, not a new measuremen
 
 * On verbatim citations the rule is close to free: false alarms fall to the guardrail and the wrong-paragraph catch is unchanged, because `check_pinpoint` independently catches the corruption without the model.
 * On paraphrases the rule buys false alarms with reviews: most wrong-paragraph catches become reviews rather than findings. That is the cost, and it is the precise target for a semantic locator - place a paraphrase's evidence, or say that it cannot be placed.
+* Confirmed on a fresh cache under the same engine: see `perturbation-mode12-confirmed.md`.
 

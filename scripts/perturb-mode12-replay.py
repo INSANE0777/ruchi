@@ -317,6 +317,9 @@ def main() -> int:
         " become reviews rather than findings. That is the cost, and it is the precise target for a"
         " semantic locator - place a paraphrase's evidence, or say that it cannot be placed."
     )
+    lines.append(
+        "* Confirmed on a fresh cache under the same engine: see `perturbation-mode12-confirmed.md`."
+    )
     lines.append("")
 
     report = "\n".join(lines)

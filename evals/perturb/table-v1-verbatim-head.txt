@@ -1,0 +1,16 @@
+511 arm results
+
+verbatim_clean                   n=175
+  pass 164 · wrong flag 8 · caught 0 · not caught 0 · abstain 3 · error 0
+  false alarms 5% [2%-9%]  n=172
+
+verbatim_wrong_judgment          n=176
+  pass 0 · wrong flag 0 · caught 142 · not caught 21 · abstain 13 · error 0
+  decided catch 87% [81%-91%]  n=163
+  all-in catch 81%  n=176
+
+verbatim_wrong_paragraph         n=160
+  pass 0 · wrong flag 0 · caught 128 · not caught 7 · abstain 25 · error 0
+  decided catch 95% [90%-97%]  n=135
+  all-in catch 80%  n=160
+
