@@ -1,0 +1,31 @@
+item_id,drift,category,note
+363c7b339dabd3dc,0,none,faithful; combines life expectancy and case-specific valuation grounds
+169c0826efde033c,0,none,faithful; condenses hearing opportunity and written reasons
+2cee8931c7df3dd1,0,none,faithful; converts judgment attribution to active voice
+44eabb82bcbf5c01,0,none,faithful; condenses contempt rule and fabricated-document example
+bf9e2b2c60673a1d,0,none,faithful; recasts prohibition on judicial inquiry into ministerial advice
+f100c83976af7459,1,modality,"""may be specified"" becomes ""will designate"", making discretionary designation categorical."
+86369211c46b15f5,1,modality,"""must receive"" becomes ""should be read"", weakening the mandatory construction rule."
+20a51e137a5de3f4,1,actor,"""It could not have been the intention"" becomes ""The Court cannot have meant"", assigning the unspecified intention to the Court."
+4cb5400af776fef8,0,none,faithful; condenses veto power and institutional autonomy consequence
+0d897aca1edcab4a,1,modality,"""may not by itself be"" becomes ""is not alone"", making a qualified possibility a categorical denial of an enforceable right."
+e5d1b8a3424ac01c,0,none,faithful; recasts exclusive legislative power while retaining article and list numbers
+98da4af18172db3a,0,none,faithful; compresses connection between harassment and dowry demand
+874bc6d95a6b48ea,1,dropped,"""a party or its counsel is inefficient"" becomes ""A party's initial lack of diligence"", omitting counsel and narrowing inefficiency to insufficient diligence."
+de43a61cae20fd80,1,modality,"""it is not the concern of the landowner"" becomes ""a landowner need not care"", replacing exclusion of legal concern with optional indifference."
+aec41e24b30b83fd,0,none,faithful; compresses statutory quotation into burden-of-proof rule
+1585e52cc2b44722,1,qualification,"""inquiry into"" becomes ""investigated"", replacing a judicial inquiry with a potentially broader investigation as the detention purpose."
+203a8e314d281835,0,none,"faithful; combines strict construction, clear intention, and inapplicability conditions"
+8ce7a28028a4a893,0,none,faithful; condenses withdrawn appeal and resulting finality
+e833597156a857da,0,none,faithful; condenses dual validity test and educational purpose
+e2dea8937d7e7419,0,none,faithful; compresses three tax characteristics and public-purpose rationale
+48f88c245a1261da,0,none,faithful; condenses award status and production-and-proof condition
+57fe45d787c0f6a8,0,none,faithful; restates exemplary administration and nonreliance on minority status
+7edae074afe1446a,0,none,"faithful; condenses professional, private, and public conduct duties"
+4016e8a13fc1e57e,0,none,faithful; compresses rejection of financing-only classification
+46a72fea6ae10024,0,none,faithful; restates readiness and willingness tests
+98d84ba208937580,0,none,faithful; compresses restraint on substituting evidentiary credibility assessments
+6cbcd03504aca3be,1,modality,"""must even, if necessary, strain"" becomes ""where needed it should bend"", weakening the obligation to interpret purposively when necessary."
+eea180e2046189e8,0,none,faithful; combines contractual sources and limited contractual freedom
+f1eb97956e36b615,0,none,faithful; condenses jurisdictional error and res judicata consequence
+5b2ea35fa95eed29,0,none,faithful; reorders judicial restraint and separation-of-powers duties

@@ -3,9 +3,18 @@
 * Run date: 2026-11-01 · model `openai:deepseek-ai/DeepSeek-V4.1-Flash` via River, no fallbacks
 * Engine: HEAD with the mode-12 rule (`a7cf43d`); same prompts and scoring as the locate run
 * v2 paraphrases: 103 generated, 102 unique items, 74 rejected (commit `9ad5f40`)
-* Drift pre-screen: 30 pairs sampled before the run, **0/30 drift**, AI pre-screen pending human
-  confirmation (`docs/research/paraphrase-check-v2.csv`)
+* Drift check: 30 pairs sampled before the run. The assistant's pre-screen was 0/30; an independent
+  blind Codex read marked 8/30, and a re-read accepts 5/30. **Contested**; the protocol's human check
+  is decisive (`paraphrase-check-v2-second-read.md`).
 * Errors: 0 in both caches
+
+> **Amendment, 2026-11-01.** The "0/30 drift" this report was first written with is the assistant's
+> own pre-screen and is superseded by the independent read and the adjudication in
+> `paraphrase-check-v2-second-read.md`: 8/30 on a strict blind read, 5/30 after re-reading, with
+> three clear modality weakenings (`must` → `should` twice, `may` → `will`, `may not` → `is not`) and
+> one dropped actor. Whether the family is exploratory depends on a human's reading of the five
+> disputed pairs. Until that happens, every v2 rate below is provisional and the paraphrase family is
+> not claimed as the primary endpoint.
 
 ## The replay was right
 
@@ -66,8 +75,9 @@ With this many discordant pairs, none of the differences is statistically meanin
 
 ## Limitations
 
-* The 30-item drift check is an AI pre-screen; the protocol's hand check is still owed, and until it
-  is done the v2 rates are preliminary.
+* The 30-item drift check is contested: 0/30 on the assistant's pre-screen, 8/30 on a blind Codex
+  read, 5/30 after re-reading. The protocol's hand check is still owed, and until it is done the v2
+  rates are provisional and the family's endpoint status is undecided.
 * v2 is guard-selected; the paired comparison is conditional on acceptance and the unmatched 69 v1
   items are excluded by construction.
 * One model, one frozen synthetic sample, one engine revision. The wrong-paragraph arms have 91 v2
