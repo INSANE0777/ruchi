@@ -153,7 +153,7 @@ class Draft:
                     decided_on=authority.decided_on,
                 )
                 entries[key] = entry
-            label = str(authority.paragraph_label or authority.paragraph_seq)
+            label = point.binding.chosen.paragraph_label
             if label not in entry.paragraphs:
                 entry.paragraphs.append(label)
         for entry in entries.values():

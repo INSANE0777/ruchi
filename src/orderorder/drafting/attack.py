@@ -173,7 +173,7 @@ def _contrary(session: Session, point: Point) -> list[Attack]:
             Attack(
                 CONTRARY,
                 point.argued,
-                authority.pinpoint,
+                point.citation or authority.pinpoint,
                 f"{lead.authority.title[:60]} ({lead.pinpoint}) reads the other way: "
                 f'"{lead.sentence[:200]}"',
                 "Read it. It may be confined to its own facts, and if it is, say so before they do.",
@@ -206,7 +206,7 @@ def _distinguished(point: Point) -> list[Attack]:
             Attack(
                 DISTINGUISHED,
                 point.argued,
-                authority.pinpoint,
+                point.citation or authority.pinpoint,
                 f"That case was held inapplicable on its facts in {edge.citing_title[:60]} "
                 f"({edge.citing_key}{', ' + year if year else ''}).",
                 "Read what that court distinguished it on, and say why this matter is not that one.",
@@ -238,7 +238,7 @@ def _outranked(session: Session, point: Point) -> list[Attack]:
             Attack(
                 OUTRANKED,
                 point.argued,
-                authority.pinpoint,
+                point.citation or authority.pinpoint,
                 f"{other.title[:60]} ({other.pinpoint}) is on the same words and "
                 f"{_why_it_outranks(other, authority)}.",
                 "Read it. If it helps, cite it instead; if it does not, know why before they raise it.",

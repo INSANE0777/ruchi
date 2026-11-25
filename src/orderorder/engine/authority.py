@@ -63,7 +63,21 @@ class Considered:
     reason: str
 
     @property
+    def paragraph_label(self) -> str:
+        """The paragraph the draft should name: the verified one, not the retrieval hit."""
+        verdict = self.verdict
+        if verdict is not None and verdict.quote_verified and verdict.paragraph_label:
+            return str(verdict.paragraph_label)
+        return str(self.authority.paragraph_label or self.authority.paragraph_seq)
+
+    @property
     def pinpoint(self) -> str:
+        # The retrieval hit is not always the paragraph the quote was verified against: the locator
+        # reads the whole judgment and can land on a later paragraph. A draft that cited the hit and
+        # quoted the other paragraph would commit the wrong-pinpoint defect it exists to catch.
+        if self.verdict is not None and self.verdict.quote_verified:
+            base = self.authority.citation or self.authority.canonical_key
+            return f"{base}, para {self.paragraph_label}"
         return self.authority.pinpoint
 
 

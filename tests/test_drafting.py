@@ -347,3 +347,39 @@ def test_the_marker_in_the_docx_is_impossible_to_skim(tmp_path) -> None:
     ]
     assert marked
     assert all(run.bold for run in marked)
+
+
+def test_the_pinpoint_is_the_paragraph_the_quote_was_verified_against() -> None:
+    """The retrieval hit can be an earlier paragraph than the one the locator found."""
+    verdict = CitationVerdict(
+        citation_raw="(2019) 4 SCC 118",
+        proposition=NOTICE,
+        existence="found",
+        support="partial",
+        quote="the parties having allocated the risk between themselves",
+        quote_verified=True,
+        paragraph_label="41",
+    )
+    chosen = Considered(_authority(paragraph_label="10"), verdict, NARROWED, "the court says less")
+    assert chosen.pinpoint == "(2019) 4 SCC 118, para 41"
+
+
+def test_an_unverified_quote_keeps_the_retrieved_paragraph() -> None:
+    verdict = CitationVerdict(
+        citation_raw="(2019) 4 SCC 118",
+        proposition=NOTICE,
+        existence="found",
+        support="partial",
+        quote_verified=False,
+        paragraph_label="41",
+    )
+    chosen = Considered(_authority(paragraph_label="10"), verdict, UNCHECKED, "not checked")
+    assert chosen.pinpoint == "(2019) 4 SCC 118, para 10"
+
+
+def test_the_table_of_authorities_names_the_verified_paragraph() -> None:
+    binding = _narrowed(NOTICE + ".", "the parties having allocated the risk between themselves")
+    binding.chosen.authority.paragraph_label = "10"
+    binding.chosen.verdict.paragraph_label = "41"
+    draft = assemble(parse_plan(PLAN), {NOTICE + ".": binding})
+    assert draft.authorities()[0].paragraphs == ["41"]
